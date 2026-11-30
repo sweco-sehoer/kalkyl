@@ -1042,12 +1042,14 @@ std::string_view poleTableSql(Stage stage)
 }
 
 // Läser stolptabellen för skedet i tabellens ordning. NULL i en talkolumn blir tom text. Efter har
-// dessutom Av Fas2 och Fas3 (av2, av3) och radens id (row_id); i före blir de tomma respektive 0.
+// dessutom Av Fas2 och Fas3 (av2, av3), radens id (row_id) och Koordinat Z FAS2 (coord_z_fas2);
+// i före blir de tomma respektive 0.
 Result<std::vector<poletable::PoleRow>> readPoles(db::Database& d, Stage stage)
 {
     const bool phases = stage == Stage::After;
     const std::string sql = std::string("SELECT pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl") +
-                            (phases ? ", av2, av3, row_id" : "") + " FROM " + std::string(poleTableSql(stage)) +
+                            (phases ? ", av2, av3, row_id, coord_z_fas2" : "") + " FROM " +
+                            std::string(poleTableSql(stage)) +
                             " ORDER BY position";
     auto stmt = prepared(d, sql, {});
     if (!stmt)
@@ -1074,6 +1076,7 @@ Result<std::vector<poletable::PoleRow>> readPoles(db::Database& d, Stage stage)
             row.av2 = s.text(8);
             row.av3 = s.text(9);
             row.id = s.integer(10);
+            row.zFas2 = s.text(11);
         }
         rows.push_back(std::move(row));
     }
@@ -2233,8 +2236,8 @@ Result<void> validatePoleRows(Stage stage, const std::vector<poletable::PoleRow>
 
 // Ersätter raderna i stolptabellen för skedet: tömmer tabellen och skriver poletable::rowsToSave(rows)
 // med positionerna 0, 1, 2 ... Tomma tal binds som NULL. Efter får också Av Fas2 och Fas3 (av2,
-// av3) och radens id (row_id, som rows ska ha gett via assignRowIds); före har inga sådana
-// kolumner. Ingen validering och ingen synkning här.
+// av3), radens id (row_id, som rows ska ha gett via assignRowIds) och Koordinat Z FAS2
+// (coord_z_fas2); före har inga sådana kolumner. Ingen validering och ingen synkning här.
 Result<void> writePoleRows(db::Database& d, Stage stage, const std::vector<poletable::PoleRow>& rows)
 {
     const std::string table(poleTableSql(stage));
@@ -2243,7 +2246,7 @@ Result<void> writePoleRows(db::Database& d, Stage stage, const std::vector<polet
         return r;
     const std::string insert =
         "INSERT INTO " + table + "(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl" +
-        (phases ? std::string(", av2, av3, row_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)")
+        (phases ? std::string(", av2, av3, row_id, coord_z_fas2) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)")
                 : std::string(") VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"));
     const std::vector<poletable::PoleRow> toSave = poletable::rowsToSave(rows);
     std::int64_t position = 0;
@@ -2258,7 +2261,8 @@ Result<void> writePoleRows(db::Database& d, Stage stage, const std::vector<polet
                                number(poletable::kAh), number(poletable::kSpan),
                                number(poletable::kNorth), number(poletable::kEast),
                                number(poletable::kHeight), std::string_view(row.lkl),
-                               number(poletable::kAv2), number(poletable::kAv3), row.id})
+                               number(poletable::kAv2), number(poletable::kAv3), row.id,
+                               number(poletable::kZFas2)})
                         : run(d, insert,
                               {position, std::string_view(row.pole), number(poletable::kAv),
                                number(poletable::kAh), number(poletable::kSpan),
@@ -2407,7 +2411,7 @@ ON CONFLICT(stage) DO UPDATE SET
 
 // Gör Stolptabell efter till en kopia av före: raderna (Av i alla tre faserna, id = position + 1),
 // sträckorna och läget. Det som fanns i efter försvinner, linhöjderna med, och de automatiska
-// beräkningarna synkas i samma transaktion.
+// beräkningarna synkas i samma transaktion. Koordinat Z FAS2 blir tom, eftersom före saknar den.
 Result<void> copyBeforeToAfter(ProjectDb& p)
 {
     return write(p, [&](db::Database& d) -> Result<void> {

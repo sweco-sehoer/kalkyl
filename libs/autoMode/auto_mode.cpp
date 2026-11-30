@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -114,6 +115,45 @@ std::vector<std::optional<double>> coordinateSpans(const std::vector<poletable::
     return spans;
 }
 
+// Brytvinkeln vid stolpe i: bäringen i till n minus bäringen p till i, ur vektorernas kryss- och
+// skalärprodukt (atan2), i gon. Helt tomma rader hoppas över, så att p och n är närmaste rader med
+// innehåll. -200 skrivs som 200 och -0 som 0.
+std::vector<std::optional<double>> breakAngles(const std::vector<poletable::PoleRow>& rows) {
+    std::vector<std::optional<double>> angles(rows.size());
+    std::vector<std::size_t> used;  // raderna som inte är helt tomma, i ordning
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (!poletable::isEmptyRow(rows[i]))
+            used.push_back(i);
+    for (std::size_t k = 1; k + 1 < used.size(); ++k) {
+        const poletable::PoleRow& p = rows[used[k - 1]];
+        const poletable::PoleRow& c = rows[used[k]];
+        const poletable::PoleRow& n = rows[used[k + 1]];
+        const auto np = poletable::numberValue(p, poletable::kNorth);
+        const auto ep = poletable::numberValue(p, poletable::kEast);
+        const auto nc = poletable::numberValue(c, poletable::kNorth);
+        const auto ec = poletable::numberValue(c, poletable::kEast);
+        const auto nn = poletable::numberValue(n, poletable::kNorth);
+        const auto en = poletable::numberValue(n, poletable::kEast);
+        if (!np || !ep || !nc || !ec || !nn || !en)
+            continue;
+        const double dn1 = *nc - *np;
+        const double de1 = *ec - *ep;
+        const double dn2 = *nn - *nc;
+        const double de2 = *en - *ec;
+        if ((dn1 == 0 && de1 == 0) || (dn2 == 0 && de2 == 0))
+            continue;  // sammanfallande punkter har ingen riktning
+        const double cross = dn1 * de2 - de1 * dn2;
+        const double dot = dn1 * dn2 + de1 * de2;
+        double gon = std::round(std::atan2(cross, dot) * 200.0 / std::numbers::pi * 100.0) / 100.0;
+        if (gon <= -200.0)
+            gon = 200.0;
+        if (gon == 0.0)
+            gon = 0.0;  // -0 blir 0
+        angles[used[k]] = gon;
+    }
+    return angles;
+}
+
 // Raderna first..last som normalspannets stolpar. Ogiltiga gränser ger en tom lista.
 std::vector<ancalc::SpanPole> spanPoles(const std::vector<poletable::PoleRow>& rows, int first, int last) {
     std::vector<ancalc::SpanPole> poles;
@@ -224,7 +264,8 @@ bool sameField(const poletable::PoleRow& after, const poletable::PoleRow& before
 
 } // namespace
 
-// Matchar varje rad i efter mot före på Stolpplats och jämför fälten. En Stolpplats som finns
+// Matchar varje rad i efter mot före på Stolpplats och jämför alla fält (Koordinat Z FAS2 mot den
+// alltid tomma cellen i före). En Stolpplats som finns
 // flera gånger i före är osäker, och en rad utan träff eller utan Stolpplats är ny.
 std::vector<RowCompare> compareAfter(const std::vector<poletable::PoleRow>& before,
                                      const std::vector<poletable::PoleRow>& after) {
@@ -316,9 +357,9 @@ TableMarks tableMarks(const std::vector<poletable::PoleRow>& rows, const std::ve
     return marks;
 }
 
-// Återställningen av en cell: bara en Changed-rad med ett fält 1-9 som skiljer sig ger en ändring,
-// och texten är före-cellens text som den står (Av för Av Fas2 och Fas3). Stolpnr (fält 0) är
-// nyckeln och återställs aldrig.
+// Återställningen av en cell: bara en Changed-rad med ett fält 1-10 som skiljer sig ger en ändring,
+// och texten är före-cellens text som den står (Av för Av Fas2 och Fas3, tom för Koordinat Z FAS2).
+// Stolpnr (fält 0) är nyckeln och återställs aldrig.
 std::optional<poletable::Edit> restoreFromBefore(const std::vector<poletable::PoleRow>& before,
                                                  const std::vector<RowCompare>& compare, int row, int column) {
     if (row < 0 || row >= static_cast<int>(compare.size()))

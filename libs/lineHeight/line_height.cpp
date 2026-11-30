@@ -65,19 +65,6 @@ std::string timesFive(const std::string& x) {
     return out;
 }
 
-// Ökar en siffersträng med ett.
-std::string incrementDigits(std::string x) {
-    for (std::size_t i = x.size(); i-- > 0;) {
-        if (x[i] == '9') {
-            x[i] = '0';
-        } else {
-            ++x[i];
-            return x;
-        }
-    }
-    x.insert(x.begin(), '1');
-    return x;
-}
 
 // Tar bort inledande nollor men låter en nolla stå kvar.
 std::string stripLeadingZeros(const std::string& digits) {
@@ -279,30 +266,12 @@ std::string halfSum(std::string_view a, std::string_view b) {
     return frac.empty() ? whole : whole + "." + frac;
 }
 
-// Siffrorna kapas vid decimals, ökas med ett när nästa siffra är 5 eller mer, och skrivs om med komma.
+// Avrundad till decimals decimaler (halvt bort från noll, exakt i decimaltext) och skriven med komma.
+// Tom text ger tom text.
 std::string roundedText(std::string_view canonical, int decimals) {
     if (canonical.empty())
         return std::string();
-    decimals = std::max(decimals, 0);
-    const Decimal d = parseDecimalText(canonical);
-    const std::size_t want = static_cast<std::size_t>(decimals);
-    std::string kept;
-    if (d.frac.size() > want) {
-        kept = d.whole + d.frac.substr(0, want);
-        if (d.frac[want] >= '5')
-            kept = incrementDigits(kept);
-    } else {
-        kept = d.whole + d.frac + std::string(want - d.frac.size(), '0');
-    }
-    if (kept.size() < want + 1)
-        kept.insert(0, want + 1 - kept.size(), '0');
-    std::string whole = stripLeadingZeros(kept.substr(0, kept.size() - want));
-    const std::string frac = kept.substr(kept.size() - want);
-    const bool zero = whole == "0" && frac.find_first_not_of('0') == std::string::npos;
-    std::string out = (d.negative && !zero ? "-" : "") + whole;
-    if (want > 0)
-        out += "," + frac;
-    return out;
+    return tabletext::formatDecimalText(tabletext::roundDecimalText(canonical, std::max(decimals, 0)), ',');
 }
 
 // Båda spannen med värden ger halva summan, ett enda spann ger dess värde, annars tomt.

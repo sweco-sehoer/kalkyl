@@ -1,5 +1,5 @@
 // Test av PoleGrids rena del, cellLook: radens ton, jämförelsen mot Stolptabell före, felen och
-// noterna. Själva tabellen kräver ett fönster och provas med glaze-render och handtest.
+// noterna, och höjden över mark i Koordinat Z FAS2. Själva tabellen kräver ett fönster och provas med glaze-render och handtest.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -209,10 +209,80 @@ void testComputedSpan()
     CHECK(polegrid::computedSpanText(312.4, false) == "312,40");
 }
 
+// Koordinat Z FAS2: tooltipen med höjden över mark ("23 010 mm", med hårt mellanslag) finns bara
+// på den cellen och bara när raden har en text. I en Changed-rad har cellen radens ton när fältet
+// inte skiljer sig, och den starkare färgen med "I Stolptabell före: tom" före höjden när det gör det.
+// Rader utanför listan ger ingen tooltip.
+void testZFas2ToolTip()
+{
+    const std::string nbsp = {static_cast<char>(0xC2), static_cast<char>(0xA0)};
+    const std::string height = "23" + nbsp + "010 mm";
+
+    PoleLooks looks;
+    looks.zFas2Heights = {"", height};
+    CHECK(cellLook(looks, 1, pt::kZFas2, 2).toolTip == height);
+    CHECK(cellLook(looks, 0, pt::kZFas2, 2).toolTip.empty());
+    CHECK(cellLook(looks, 1, pt::kHeight, 2).toolTip.empty());   // Koordinat Z mark får aldrig texten
+    CHECK(cellLook(looks, 1, pt::kSpan, 2).toolTip.empty());
+    CHECK(cellLook(looks, 2, pt::kZFas2, 2).toolTip.empty());    // den tomma raden sist
+    CHECK(cellLook(looks, 5, pt::kZFas2, 2).toolTip.empty());    // utanför listan
+    CHECK(cellLook(looks, -1, pt::kZFas2, 2).toolTip.empty());
+
+    // En ändrad rad där Ah skiljer sig: Z FAS2 har radens rosa ton och bara höjden som tooltip.
+    PoleLooks changed = changedLooks();
+    changed.compare[0].changed[pt::kAh] = true;
+    changed.zFas2Heights = {height, ""};
+    const CellLook z = cellLook(changed, 0, pt::kZFas2, 2);
+    CHECK(hasColor(z, gfx::Color{210, 90, 140, 64}));
+    CHECK(z.toolTip == height);
+    CHECK(hasColor(cellLook(changed, 0, pt::kAh, 2), gfx::Color{210, 90, 140, 130}));
+    CHECK(cellLook(changed, 1, pt::kZFas2, 2).toolTip.empty());
+
+    // Z FAS2 som skiljer sig från före: den starkare färgen, värdet i före och sedan höjden.
+    changed.compare[0].changed[pt::kZFas2] = true;
+    const CellLook zc = cellLook(changed, 0, pt::kZFas2, 2);
+    CHECK(hasColor(zc, gfx::Color{210, 90, 140, 130}));
+    CHECK(zc.toolTip == "I Stolptabell före: tom" + std::string(1, char{10}) + height);
+
+    // Utan zFas2Heights alls (värden har inte satt dem) ger cellen ingen tooltip och ingen krasch.
+    CHECK(cellLook(PoleLooks{}, 0, pt::kZFas2, 2).toolTip.empty());
+}
+
+// Brytvinkeln är en uträknad kolumn: cellen har radens ton och jämförs inte, också i en ändrad rad
+// där alla fält skiljer sig. En cell med värde har Σ-bilden och tooltipen "Räknad ur koordinaterna",
+// en tom cell ingetdera. Texten har två decimaler med komma, -0,004 blir "0,00" och 200 "200,00".
+void testBreakAngleColumn()
+{
+    PoleLooks looks = changedLooks();
+    looks.compare[0].changed.fill(true);
+    looks.breakAngles = {12.34, std::nullopt};
+    const CellLook angle = cellLook(looks, 0, pt::kBreakAngle, 2);
+    CHECK(hasColor(angle, gfx::Color{210, 90, 140, 64}));
+    CHECK(angle.computed && !angle.flag);  // uträknad: Σ-bild, ingen jämförelse
+    CHECK(angle.toolTip.find("Räknad ur koordinaterna") == 0);
+    CHECK(angle.toolTip.find("I Stolptabell före") == std::string::npos);
+    CHECK(hasColor(cellLook(looks, 1, pt::kBreakAngle, 2), gfx::Color{210, 90, 140, 52}));
+    CHECK(cellLook(looks, 1, pt::kBreakAngle, 2).toolTip.empty());  // inget värde: ingen Σ
+    CHECK(!cellLook(looks, 1, pt::kBreakAngle, 2).computed);
+    CHECK(!cellLook(looks, 2, pt::kBreakAngle, 2).computed);  // den tomma raden sist
+
+    const PoleLooks plain;
+    CHECK(hasColor(cellLook(plain, 0, pt::kBreakAngle, 2), gfx::Color{220, 160, 40, 64}));
+    CHECK(cellLook(plain, 0, pt::kBreakAngle, 2).toolTip.empty());
+
+    CHECK(polegrid::computedSpanText(-12.3456, false) == "-12,35");
+    CHECK(polegrid::computedSpanText(-0.004, false) == "0,00");
+    CHECK(polegrid::computedSpanText(200.0, false) == "200,00");
+    CHECK(polegrid::computedSpanText(0.0, true) == "0,00");
+    CHECK(polegrid::computedSpanText(-100.0, true) == "-100,00");
+}
+
 } // namespace
 
 int main()
 {
+    testBreakAngleColumn();
+    testZFas2ToolTip();
     testComputedSpan();
     testBefore();
     testChanged();

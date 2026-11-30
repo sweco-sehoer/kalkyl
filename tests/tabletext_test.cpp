@@ -192,12 +192,72 @@ void testCanonicalDecimal()
     }
 }
 
+// Exakt differens av två kanoniska decimaltexter.
+void testSubtractDecimalText()
+{
+    using Text = std::optional<std::string>;
+    using tabletext::subtractDecimalText;
+
+    CHECK(subtractDecimalText("68.133", "45.123") == Text("23.010"));
+    CHECK(subtractDecimalText("45.123", "68.133") == Text("-23.010"));
+    CHECK(subtractDecimalText("1", "1") == Text("0"));
+    CHECK(subtractDecimalText("1.50", "1.5") == Text("0.00"));
+    CHECK(subtractDecimalText("-2.5", "-3") == Text("0.5"));
+    CHECK(subtractDecimalText("-2.5", "3") == Text("-5.5"));
+    CHECK(subtractDecimalText("0.001", "0.01") == Text("-0.009"));
+    CHECK(subtractDecimalText("6512240.8500000000", "0.0000000001") == Text("6512240.8499999999"));
+    CHECK(subtractDecimalText("73.1339", "50.1234") == Text("23.0105"));
+    CHECK(subtractDecimalText("999.9", "-0.1") == Text("1000.0"));
+    CHECK(!subtractDecimalText("", "1"));
+    CHECK(!subtractDecimalText("1,5", "1"));
+    CHECK(!subtractDecimalText("1", "abc"));
+    CHECK(!subtractDecimalText("1", ""));
+}
+
+// Decimalpunkten flyttas åt höger, exakt på siffrorna.
+void testShiftDecimalText()
+{
+    using tabletext::shiftDecimalText;
+
+    CHECK(shiftDecimalText("23.0105", 3) == "23010.5");
+    CHECK(shiftDecimalText("0.5", 3) == "500");
+    CHECK(shiftDecimalText("-0.0004", 3) == "-0.4");
+    CHECK(shiftDecimalText("12", 3) == "12000");
+    CHECK(shiftDecimalText("0.000", 3) == "0");
+    CHECK(shiftDecimalText("7.25", 0) == "7.25");
+    CHECK(shiftDecimalText("", 3).empty());
+    CHECK(shiftDecimalText("1", -1).empty());
+    CHECK(shiftDecimalText("1,5", 3).empty());
+}
+
+// Avrundning till ett antal decimaler, halvt bort från noll, exakt på siffrorna.
+void testRoundDecimalText()
+{
+    using tabletext::roundDecimalText;
+
+    CHECK(roundDecimalText("23010.5", 0) == "23011");
+    CHECK(roundDecimalText("-23010.5", 0) == "-23011");
+    CHECK(roundDecimalText("-0.4", 0) == "0");
+    CHECK(roundDecimalText("-0.5", 0) == "-1");
+    CHECK(roundDecimalText("16.765", 2) == "16.77");
+    CHECK(roundDecimalText("16.775", 2) == "16.78");
+    CHECK(roundDecimalText("1.2", 3) == "1.200");
+    CHECK(roundDecimalText("9.96", 1) == "10.0");
+    CHECK(roundDecimalText("-0.04", 1) == "0.0");
+    CHECK(roundDecimalText("999.5", 0) == "1000");
+    CHECK(roundDecimalText("", 0).empty());
+    CHECK(roundDecimalText("1", -1).empty());
+}
+
 } // namespace
 
 int main()
 {
     testTableText();
     testCanonicalDecimal();
+    testSubtractDecimalText();
+    testShiftDecimalText();
+    testRoundDecimalText();
     if (g_failures == 0)
         std::cout << "tabletext: alla kontroller lyckades" << std::endl;
     else

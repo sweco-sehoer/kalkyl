@@ -18,7 +18,7 @@ Det beror på `glaze`, `kalkyl_sheetgrid`, `kalkyl_poletable`, `kalkyl_automode`
   om sparning (`savePoles`), omläsning efter fel (`reloadPoles`), omräkning (`polesChanged`), omdöpt Stolpnr (`poleRenamed`),
   egna menyposter (`addMenuItems`), notisen i frågan Radera (`removeNote`), statusraden (`showStatus`) och filterbytet (`filterChanged`, förval: ingenting).
   `polesChanged` körs efter varje lyckad sparning som skrev något, och `poleRenamed` före den.
-- **Kolumnerna** är fält i en ordning som ges till konstruktorn (`columns_`): `poletable::beforeColumns()` i före och `afterColumns()` i efter, med Av Fas1, Fas2 och Fas3 före LKL.
+- **Kolumnerna** är fält i en ordning som ges till konstruktorn (`columns_`): `poletable::beforeColumns()` i före och `afterColumns()` i efter: Stolpnr, Koordinat N, Koordinat E, Koordinat Z mark, Koordinat Z FAS2, Avstånd föregående, Brytvinkel, Ah, Av Fas1, Fas2 och Fas3 och LKL.
   Radera-kolumnen står efter dem (`deleteColumn()`). Allt som DataGrid och `SheetGrid` talar om är tabellens kolumner, och `PoleGrid` översätter med `fieldOf` och `columnOf`.
   `cellText`, `cellLook` och `restoreCell` tar fältet; `cellLook` med -1 (radera-kolumnen) ger bara radens ton. I efter heter Av "Av Fas1" i meddelandena (`fieldName`).
 - **Inga layouter i koden.** Tabellen, kolumnerna och rullningslisterna står i `.glazeui`. `PoleGrid` styr bara en befintlig `DataGrid`:
@@ -26,12 +26,20 @@ Det beror på `glaze`, `kalkyl_sheetgrid`, `kalkyl_poletable`, `kalkyl_automode`
 - **Färgerna** kommer ur `cellLook`, som är en ren funktion utan fönster (testas i `tests/polegrid_test.cpp`).
   - Radens ton är gul (`{220,160,40}`), rosa för en ändrad rad och grön för en ny rad, med alfa 64 på jämna och 52 på udda rader (modellens rad).
   - Den ändrade cellen har `{210,90,140,130}` och tooltipen "I Stolptabell före: …". Ett fel eller en osäker Stolpnr har `{220,60,60,80}` och vinner över jämförelsen.
-  - Tooltipens delar skiljs med radbrytning i ordningen fel, jämförelse, not. En not på raden ger Stolpnren flaggan (`StockIcon::Flag`).
+  - Tooltipens delar skiljs med radbrytning i ordningen fel, jämförelse, uträkning (Σ eller höjden över mark), not. En not på raden ger Stolpnren flaggan (`StockIcon::Flag`).
   - Radera-kolumnen har radens ton och ingen tooltip i `cellLook`; "Radera raden" sätts av `PoleGrid` på stolpar i ett skrivbart projekt.
   - En grå rad har bakgrunden `kHiddenRow` `{128,128,128,48}` och texten `kHiddenText` `{128,128,128,255}` i alla kolumner, också radera-kolumnen.
 - **Spannlängd ur koordinaterna:** en tom Spannlängd föreg. visar värdet ur `automode::coordinateSpans` med två decimaler, Σ-bilden (`StockIcon::Sum`) och en tooltip, som de uträknade värdena i Dokumentation.
   `PoleGrid` räknar värdena själv ur `rows_` (`looks_.coordinateSpans` i `fill`, `applyLooks` och `committed`), och `cellText` ger cellens text för visning och urklipp.
   Modellen har kvar den tomma texten: en inskriven spannlängd ersätter värdet, en tömd cell räknas igen, och ett uträknat värde som bekräftas oförändrat förblir uträknat.
+- **Koordinaterna med tre decimaler:** en koordinat som bekräftas som den visas (F2 och Enter på "70,500" när "70.5" är lagrat) behåller sin lagrade text i `committed`, så att utfyllnaden inte sparas som en ändring.
+- **Höjden över mark** (Koordinat Z FAS2): tooltipen på en cell i kolumnen är Z FAS2 − Z mark i hela mm med tusentalsavgränsare, till exempel "23 010 mm" (`poletable::zFas2AboveGroundText`).
+  `PoleGrid` räknar texten per rad själv ur `rows_` (`looks_.zFas2Heights` i `applyLooks`, som `coordinateSpans`), och `cellLook` lägger den efter jämförelsen. Saknas ett av talen är tooltipen tom.
+  Fältet är alltid tomt i före, så ett ifyllt värde är en ändring som i de andra kolumnerna: raden blir rosa, cellen får den starkare färgen och tooltipen "I Stolptabell före: tom" före höjden,
+  och Kopiera från Stolptabell före tömmer cellen.
+- **Brytvinkel** (`poletable::kBreakAngle`, bara i efter): en uträknad kolumn utan fält, ur `automode::breakAngles` (`looks_.breakAngles`, som `PoleGrid` räknar i `fill` och `applyLooks`, och `cellText` visar med `computedSpanText`).
+  Kolumnen är låst: `Editor::None` också i `setReadOnly`, `isInput` är falskt (ingen inklistring, Delete eller Ctrl+X), `committed` hoppar över den och Kopiera från Stolptabell före är släckt.
+  Ctrl+C kopierar texten som den visas. Cellen får radens ton och jämförs inte med före. Har den ett värde ger `cellLook` Σ-bilden (`computed`) och tooltipen "Räknad ur koordinaterna: …", som Spannlängd ur koordinaterna.
 - **`setLooks`** målar om och sätter tooltips och flaggor, och bygger om vyn när den ändrade jämförelsen ger en annan. `setRows` och varje strukturell ändring (`fill`) sätter dem tillbaka,
   eftersom `DataGrid::setRows` nollar cellinställningarna.
 - **Radernas id** (`setRowIds(true)`, bara på Stolptabell efter): `save()` kör `poletable::assignRowIds(rows_)` först, så att nya rader får id före jämförelsen med det senast sparade och före `savePoles`,

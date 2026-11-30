@@ -170,6 +170,12 @@ void testFilterMarks()
     phases[5].av3.clear();
     CHECK(indicesOf(filterMarks(before, phases)) == std::vector<int>({2, 5}));
 
+    // Koordinat Z FAS2 är alltid tom i före: en rad med ett ifyllt värde är ändrad och märkt.
+    std::vector<PoleRow> zOnly = asAfter(before);
+    zOnly[1].zFas2 = "68.133";
+    zOnly[4].zFas2 = "70";
+    CHECK(indicesOf(filterMarks(before, zOnly)) == std::vector<int>({1, 4}));
+
     // En ny Stolpnr märker raden och raderna närmast den borttagna stolpen.
     std::vector<PoleRow> fresh = asAfter(before);
     fresh[3].pole = "ST0200";

@@ -297,4 +297,10 @@ CREATE TABLE IF NOT EXISTS line_height_pole (
 );
 )sql";
 
+// Steg 9 (user_version 8 -> 9): Koordinat Z FAS2 i Stolptabell efter. coord_z_fas2 är kanonisk
+// decimaltext, NULL = tom cell. Kolumnen finns bara i pole_after, och de befintliga raderna får NULL.
+inline constexpr std::string_view kStep9 = R"sql(
+ALTER TABLE pole_after ADD COLUMN coord_z_fas2 TEXT;
+)sql";
+
 } // namespace kalkyl::projectdb::dev

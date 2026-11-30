@@ -29,7 +29,7 @@ Planen är `doc/plans/archive/2026-11-27_Linhojder.md`, avsnitt 6, 8.2, 9 och 12
   Linhöjd faslina för linberäkning (`lineCalcHeight`) är (ytterfasernas medel + mittfasens medel) / 2, räknat på de exakta medlen.
   Sammanslagningen visar mittfasens spannvärden som de skrevs.
 - **Av:** ytterfaserna visar det största av Av Fas1 och Fas3 som tal (`outerAvField`, Fas1 vid lika), mittfasen Av Fas2, och topplinans Av skrivs av användaren.
-- **Exakt räkning:** `halfSum` räknar på siffrorna i decimaltexterna med strängaritmetik (aldrig double), och `roundedText` avrundar halvt bort från noll på det exakta värdet,
+- **Exakt räkning:** `halfSum` räknar på siffrorna i decimaltexterna med strängaritmetik (aldrig double), och `roundedText` avrundar halvt bort från noll på det exakta värdet med `tabletext::roundDecimalText`,
   som Excel visar det (16,775 blir 16,78, vilket `formatDecimal` på ett double inte ger).
 - **Inmatning:** `acceptHeight` är `normalizeDecimal` men vägrar negativa tal, `acceptAv` tillåter dem. En inmatad linhöjd visas som den skrevs (`formatDecimalText`), medlen med två decimaler.
 - **Bladet** (`buildSheet`): blockmallen i planen 9.2, 19 rader per block med en tom rad mellan delarna och en tom rad mellan blocken, kolumnerna P–X som 0–8.

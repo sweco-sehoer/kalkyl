@@ -116,7 +116,7 @@ struct GridProbe : glaze::DataGrid {
 // Förvalet: värden bryr sig inte om att filtret bytts.
 void PoleGridHost::filterChanged(poleview::Filter) {}
 
-// Spannlängden ur koordinaterna med två decimaler, via kanonisk text så att visning och urklipp
+// Spannlängden eller brytvinkeln ur koordinaterna med två decimaler, via kanonisk text så att visning och urklipp
 // formateras som de inskrivna talen.
 std::string computedSpanText(double meters, bool group)
 {
@@ -125,7 +125,8 @@ std::string computedSpanText(double meters, bool group)
 
 // Cellens utseende. Radens ton ur jämförelsen, cellens färg och tooltip ur jämförelsen och
 // felen, och flaggan i Stolpplats när en sträcka börjar eller slutar på raden. Ett fel vinner
-// över jämförelsens färg, och tooltipens delar kommer i ordningen fel, jämförelse, not.
+// över jämförelsens färg, och tooltipens delar kommer i ordningen fel, jämförelse, uträkning
+// (Σ eller höjden över mark), not.
 CellLook cellLook(const PoleLooks& looks, int row, int column, int dataRows, std::string_view pole)
 {
     CellLook look;
@@ -139,6 +140,12 @@ CellLook cellLook(const PoleLooks& looks, int row, int column, int dataRows, std
     else if (cmp && cmp->state == automode::RowState::New)
         base = kGreen;
     look.background = tone(base, row);
+    // Brytvinkeln är alltid uträknad: Σ-bild och förklaringen när den har ett värde.
+    if (isData && column == pt::kBreakAngle && static_cast<std::size_t>(row) < looks.breakAngles.size() &&
+        looks.breakAngles[static_cast<std::size_t>(row)]) {
+        look.computed = true;
+        look.toolTip = "Räknad ur koordinaterna: linjens brytvinkel vid stolpen i gon, ur föregående, denna och nästa stolpe.";
+    }
     if (!isData || column < 0 || column >= pt::kFieldCount)
         return look;
 
@@ -175,6 +182,11 @@ CellLook cellLook(const PoleLooks& looks, int row, int column, int dataRows, std
         appendTip(tip, "Räknad ur koordinaterna: vågräta avståndet till föregående stolpe. "
                        "Skriv en spannlängd för att ersätta den, och töm cellen för att räkna igen.");
     }
+
+    // Koordinat Z FAS2: höjden över mark i mm, när båda talen finns.
+    if (column == pt::kZFas2 && static_cast<std::size_t>(row) < looks.zFas2Heights.size() &&
+        !looks.zFas2Heights[static_cast<std::size_t>(row)].empty())
+        appendTip(tip, looks.zFas2Heights[static_cast<std::size_t>(row)]);
 
     if (column == pt::kPole && static_cast<std::size_t>(row) < looks.marks.rowNotes.size() &&
         !looks.marks.rowNotes[static_cast<std::size_t>(row)].empty()) {
@@ -279,15 +291,19 @@ private:
     PoleGrid& grid_;
 };
 
-// Formen för SheetGrid utan antalet rader och de grå raderna: datakolumnerna tar emot inklistring
-// (med fältets regler), och nya rader får läggas till under tabellen.
+// Formen för SheetGrid utan antalet rader och de grå raderna: kolumnerna med ett fält tar emot
+// inklistring (med fältets regler), de uträknade kolumnerna (Brytvinkel) gör det inte, och nya
+// rader får läggas till under tabellen.
 sheetgrid::SheetShape PoleGrid::baseShape() const
 {
     sheetgrid::SheetShape shape;
     const int columns = static_cast<int>(columns_.size());
     shape.columnCount = columns;
     shape.firstColumn = 0;
-    shape.isInput = [columns](int, int column) { return column >= 0 && column < columns; };
+    shape.isInput = [this](int, int column) {
+        const int f = fieldOf(column);
+        return f >= 0 && f < pt::kFieldCount;
+    };
     shape.accept = [this](int, int column, const std::string& text) { return pt::acceptField(fieldOf(column), text); };
     shape.columnName = [this](int column) { return fieldName(fieldOf(column)); };
     shape.growRows = true;
@@ -339,12 +355,15 @@ PoleGrid::PoleGrid(glaze::AppWindow& owner, glaze::DataGrid& grid, PoleGridHost&
 PoleGrid::~PoleGrid() = default;
 
 // Skrivskyddat: kolumnerna blir låsta textceller utan knapp, och markeringen får bara kopiera.
-// Tabellen byggs om, så att papperskorgarna kommer eller försvinner.
+// Uträknade kolumner (Brytvinkel) är alltid utan redigerare. Tabellen byggs om, så att
+// papperskorgarna kommer eller försvinner.
 void PoleGrid::setReadOnly(bool readOnly)
 {
     readOnly_ = readOnly;
     for (int c = 0; c < deleteColumn(); ++c) {
-        if (readOnly_)
+        if (fieldOf(c) >= pt::kFieldCount)
+            grid_.setColumnEditor(c, {glaze::DataGrid::Editor::None});
+        else if (readOnly_)
             grid_.setColumnEditor(c, {.editor = glaze::DataGrid::Editor::Text, .readOnly = true});
         else
             grid_.setColumnEditor(c, {glaze::DataGrid::Editor::Text});
@@ -575,6 +594,7 @@ void PoleGrid::fill()
         view_ = poleview::resizeView(view_, static_cast<int>(rows_.size()));
 
     looks_.coordinateSpans = automode::coordinateSpans(rows_);
+    looks_.breakAngles = automode::breakAngles(rows_);
     std::vector<glaze::DataGrid::Row> rows;
     rows.reserve(view_.rows.size());
     for (const poleview::ViewRow& vr : view_.rows) {
@@ -630,11 +650,17 @@ void PoleGrid::decorateRow(int viewRow)
 void PoleGrid::applyLooks()
 {
     looks_.coordinateSpans = automode::coordinateSpans(rows_);
+    looks_.breakAngles = automode::breakAngles(rows_);
+    looks_.zFas2Heights.clear();
+    looks_.zFas2Heights.reserve(rows_.size());
+    for (const pt::PoleRow& r : rows_)
+        looks_.zFas2Heights.push_back(pt::zFas2AboveGroundText(r));
     const int dataRows = static_cast<int>(rows_.size());
     const int total = grid_.rowCount();
     const int delColumn = deleteColumn();
     const int poleColumn = columnOf(pt::kPole);
     const int spanColumn = columnOf(pt::kSpan);
+    const int angleColumn = columnOf(pt::kBreakAngle);
     for (int v = 0; v < total; ++v) {
         const poleview::ViewRow* vr = viewRowAt(view_, v);
         if (!vr)
@@ -645,6 +671,8 @@ void PoleGrid::applyLooks()
                 grid_.setCellToolTip(v, c, tip);
             grid_.setCellImage(v, poleColumn, glaze::ImageSource{});
             grid_.setCellImage(v, spanColumn, glaze::ImageSource{});
+            if (angleColumn >= 0)
+                grid_.setCellImage(v, angleColumn, glaze::ImageSource{});
             for (int c = 0; c <= delColumn; ++c)
                 grid_.setCellColor(v, c, kHiddenRow, kHiddenText);
             grid_.setCellToolTip(v, delColumn, "");
@@ -655,13 +683,15 @@ void PoleGrid::applyLooks()
             m < dataRows ? std::string_view(rows_[static_cast<std::size_t>(m)].pole) : std::string_view();
         if (m < dataRows && rows_[static_cast<std::size_t>(m)].spanM.empty())
             grid_.setCell(v, spanColumn, cellText(m, pt::kSpan, true));  // tomt eller ur koordinaterna
+        if (m < dataRows && angleColumn >= 0)
+            grid_.setCell(v, angleColumn, cellText(m, pt::kBreakAngle, true));  // räknas om vid varje ändring
         for (int c = 0; c < delColumn; ++c) {
             const int f = fieldOf(c);
             const CellLook look = cellLook(looks_, m, f, dataRows, pole);
             grid_.setCellToolTip(v, c, look.toolTip);
             if (f == pt::kPole)
                 grid_.setCellImage(v, c, look.flag ? glaze::stockIcon(glaze::StockIcon::Flag) : glaze::ImageSource{});
-            if (f == pt::kSpan)
+            if (f == pt::kSpan || f == pt::kBreakAngle)
                 grid_.setCellImage(v, c, look.computed ? glaze::stockIcon(glaze::StockIcon::Sum) : glaze::ImageSource{});
         }
         const CellLook del = cellLook(looks_, m, -1, dataRows, pole);
@@ -684,7 +714,8 @@ void PoleGrid::committed(glaze::CellChangeArgs& e)
     }};
     const int count = static_cast<int>(rows_.size());
     const poleview::ViewRow* vr = viewRowAt(view_, e.row);
-    if (readOnly_ || !vr || vr->kind == poleview::ViewKind::Hidden || fieldOf(e.column) < 0)
+    if (readOnly_ || !vr || vr->kind == poleview::ViewKind::Hidden || fieldOf(e.column) < 0 ||
+        fieldOf(e.column) >= pt::kFieldCount)
         return;
     const int r = e.row;                                              // tabellens rad (vyns)
     const int m = vr->kind == poleview::ViewKind::Blank ? count : vr->first;   // modellens rad
@@ -708,6 +739,11 @@ void PoleGrid::committed(glaze::CellChangeArgs& e)
         tabletext::parseDecimal(value) ==
             tabletext::parseDecimal(computedSpanText(*looks_.coordinateSpans[static_cast<std::size_t>(m)], false)))
         value.clear();
+
+    // En koordinat som bekräftas som den visas (med utfyllda decimaler) behåller sin lagrade text.
+    if (m < count && pt::isCoordinateColumn(c) && !value.empty() &&
+        value == pt::acceptField(c, pt::copyText(rows_[static_cast<std::size_t>(m)], c)).value_or(std::string()))
+        value = pt::field(rows_[static_cast<std::size_t>(m)], c);
 
     if (m == count) {
         // Den tomma raden sist: tom text lägger inte till något.
@@ -751,11 +787,18 @@ void PoleGrid::committed(glaze::CellChangeArgs& e)
 }
 
 // Fältets text ur modellen. En tom Spannlängd föreg. visar värdet ur koordinaterna när det
-// finns (looks_.coordinateSpans, som fill, applyLooks och committed håller aktuell).
+// finns (looks_.coordinateSpans, som fill, applyLooks och committed håller aktuell). Brytvinkeln
+// ges på samma sätt ur looks_.breakAngles, eller tom text när den saknas.
 std::string PoleGrid::cellText(int row, int field, bool group) const
 {
     if (row < 0 || row >= static_cast<int>(rows_.size()) || field < 0)
         return std::string();
+    if (field == pt::kBreakAngle) {
+        const auto angle = static_cast<std::size_t>(row) < looks_.breakAngles.size()
+                               ? looks_.breakAngles[static_cast<std::size_t>(row)]
+                               : std::nullopt;
+        return angle ? computedSpanText(*angle, group) : std::string();
+    }
     const pt::PoleRow& pole = rows_[static_cast<std::size_t>(row)];
     if (field == pt::kSpan && pole.spanM.empty() && static_cast<std::size_t>(row) < looks_.coordinateSpans.size() &&
         looks_.coordinateSpans[static_cast<std::size_t>(row)])

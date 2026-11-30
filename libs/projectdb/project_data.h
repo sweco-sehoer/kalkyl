@@ -195,13 +195,15 @@ core::Result<void> detachLineCalc(ProjectDb& p, std::int64_t id);
 core::Result<void> removeLineCalc(ProjectDb& p, std::int64_t id);
 
 // Stolptabellen för skedet i tabellens ordning. En tom tabell ger en tom lista. Stolptabell efter
-// ger radernas id (PoleRow::id), före ger alltid id 0.
+// ger radernas id (PoleRow::id) och Koordinat Z FAS2 (PoleRow::zFas2), före ger alltid id 0 och
+// tom zFas2.
 core::Result<std::vector<poletable::PoleRow>> poles(ProjectDb& p, Stage stage);
 // Ersätter hela stolptabellen för skedet i EN transaktion med poletable::rowsToSave(rows): tomma
 // rader mitt i sparas, tomma rader sist inte. Positionerna blir 0, 1, 2 ... Talen ska vara
 // kanonisk decimaltext (poletable::acceptField). I efter får rader utan id ett
 // (poletable::assignRowIds), och linhöjderna som inte längre hör till raderna tas bort. De
-// automatiska beräkningarna följer med i samma transaktion. Fel: AccessDenied, Invalid ("Stolptabell före har ett ogiltigt tal på rad <n> i
+// automatiska beräkningarna följer med i samma transaktion. Koordinat Z FAS2 sparas bara i
+// efter. Fel: AccessDenied, Invalid ("Stolptabell före har ett ogiltigt tal på rad <n> i
 // kolumnen <namn>." respektive "Stolptabell efter …"), Sql.
 core::Result<void> setPoles(ProjectDb& p, Stage stage, const std::vector<poletable::PoleRow>& rows);
 

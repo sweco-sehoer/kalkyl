@@ -23,10 +23,10 @@ exporterar `libs/` som include-katalog. Namnrymderna heter `kalkyl::core`, `kalk
 | `version/` | Programmets version som header och versionsresurs för kalkyl.exe (`kalkyl_version`) |
 | `core/` | Felmodellen `Result<T>` och `Error` (`kalkyl_core`, INTERFACE) |
 | `conductor/` | Linan som typ (`Conductor`) och valideringen, gemensam för systemdatabasen och projektdatabasen (`kalkyl_conductor`) |
-| `tableText/` | Tabelltext: tal med decimalkomma, tabbseparerat urklipp och inklistring som rena funktioner (`kalkyl_tabletext`) |
-| `poleTable/` | Stolptabellens rader: kolumnerna, talen som kanonisk decimaltext, ändringarna och radernas id i Stolptabell efter som rena funktioner (`kalkyl_poletable`) |
+| `tableText/` | Tabelltext: tal med decimalkomma, exakt räkning i decimaltext (differens, decimalflytt, avrundning), tabbseparerat urklipp och inklistring som rena funktioner (`kalkyl_tabletext`) |
+| `poleTable/` | Stolptabellens rader: kolumnerna (Koordinat Z FAS2 och den uträknade Brytvinkeln bara i efter), talen som kanonisk decimaltext, höjden över mark, ändringarna och radernas id i Stolptabell efter som rena funktioner (`kalkyl_poletable`) |
 | `anCalc/` | Normalspannsberäkningen som rena funktioner (`kalkyl_ancalc`) |
-| `autoMode/` | Automatiskt läge som rena funktioner: sträckorna i stolptabellen, normalspannets stolpar och jämförelsen mellan Stolptabell före och efter (`kalkyl_automode`) |
+| `autoMode/` | Automatiskt läge som rena funktioner: sträckorna i stolptabellen, normalspannets stolpar, brytvinklarna ur koordinaterna och jämförelsen mellan Stolptabell före och efter (`kalkyl_automode`) |
 | `poleView/` | Vyn av Stolptabell efter som rena funktioner: filtret Förändrade ±2, det ändrade området, de grå raderna, rullningsmålet och infotexten (`kalkyl_poleview`) |
 | `lineHeight/` | Fliken Linhöjder som rena funktioner: spannen på radernas id, blocken, medelvärdena (exakt i decimaltext), det som ska stå kvar när efter ändras, bladets celler, färger och texter (`kalkyl_lineheight`) |
 | `lineCalc/` | Linberäkningen enligt arket Linberäkning och lastfallsmallarna som rena funktioner (`kalkyl_linecalc`) |

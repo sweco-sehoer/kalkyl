@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -79,23 +80,33 @@ void testDisplayAndNumber()
     CHECK(displayText(row, kPole) == "ST0378");
     CHECK(displayText(row, kLkl) == "255/262");
     CHECK(displayText(row, kAv) == "363");
-    CHECK(displayText(row, kHeight) == "44,19");
+    CHECK(displayText(row, kHeight) == "44,190");  // koordinaterna har minst tre decimaler
     // Heltalsdelen är grupperad eller inte beroende på kGroupThousands.
     const std::string north = displayText(row, kNorth);
-    CHECK(north == "6512240,85" || north == "6" + nbsp() + "512" + nbsp() + "240,85");
-    CHECK(north == tabletext::formatDecimalText("6512240.85", ',', true) ||
-          north == tabletext::formatDecimalText("6512240.85", ',', false));
+    CHECK(north == "6512240,850" || north == "6" + nbsp() + "512" + nbsp() + "240,850");
+    CHECK(north == tabletext::formatDecimalText("6512240.850", ',', true) ||
+          north == tabletext::formatDecimalText("6512240.850", ',', false));
 
-    CHECK(copyText(row, kNorth) == "6512240,85");
-    CHECK(copyText(row, kEast) == "412181,98");
+    CHECK(copyText(row, kNorth) == "6512240,850");
+    CHECK(copyText(row, kEast) == "412181,980");
     CHECK(copyText(row, kPole) == "ST0378");
+    CHECK(row.north == "6512240.85");  // den lagrade texten är som den skrevs
 
     PoleRow decimals;
     decimals.north = "6512240.8500000000";
     decimals.height = "42.00";
-    CHECK(copyText(decimals, kNorth) == "6512240,8500000000");
-    CHECK(displayText(decimals, kHeight) == "42,00");
+    decimals.east = "412181";
+    decimals.spanM = "12.5";
+    CHECK(copyText(decimals, kNorth) == "6512240,8500000000");  // fler decimaler står kvar
+    CHECK(displayText(decimals, kHeight) == "42,000");
+    CHECK(copyText(decimals, kEast) == "412181,000");
+    CHECK(copyText(decimals, kSpan) == "12,5");  // andra tal som de skrevs
     CHECK(displayText(decimals, kAv).empty());
+    CHECK(displayText(decimals, kZFas2).empty());
+    CHECK(isCoordinateColumn(kNorth) && isCoordinateColumn(kEast) && isCoordinateColumn(kHeight) &&
+          isCoordinateColumn(kZFas2));
+    CHECK(!isCoordinateColumn(kSpan) && !isCoordinateColumn(kAh) && !isCoordinateColumn(kPole) &&
+          !isCoordinateColumn(kBreakAngle));
 
     const auto n = numberValue(row, kNorth);
     CHECK(n && std::fabs(*n - 6512240.85) < 1e-6);
@@ -133,24 +144,26 @@ void testFieldAndNames()
     CHECK(columnName(0) == "Stolpnr");
     CHECK(columnName(1) == "Koordinat N");
     CHECK(columnName(2) == "Koordinat E");
-    CHECK(columnName(3) == "Koordinat H");
+    CHECK(columnName(3) == "Koordinat Z mark");
     CHECK(columnName(4) == "Avstånd föregående");
     CHECK(columnName(5) == "Ah");
     CHECK(columnName(6) == "Av");
     CHECK(columnName(7) == "LKL");
     CHECK(columnName(kAv2) == "Av Fas2");
     CHECK(columnName(kAv3) == "Av Fas3");
+    CHECK(columnName(kZFas2) == "Koordinat Z FAS2");
     CHECK(afterColumnName(kAv) == "Av Fas1" && afterColumnName(kAv2) == "Av Fas2" && afterColumnName(kLkl) == "LKL");
+    CHECK(afterColumnName(kZFas2) == "Koordinat Z FAS2" && afterColumnName(kHeight) == "Koordinat Z mark");
     CHECK(columnName(kFieldCount).empty());
     CHECK(columnName(-1).empty());
 
     CHECK(!isNumberColumn(0));
     CHECK(isNumberColumn(1) && isNumberColumn(6));
     CHECK(!isNumberColumn(7));
-    CHECK(isNumberColumn(kAv2) && isNumberColumn(kAv3));
+    CHECK(isNumberColumn(kAv2) && isNumberColumn(kAv3) && isNumberColumn(kZFas2));
     CHECK(!isNumberColumn(kFieldCount));
     CHECK(kColumnCount == 8);
-    CHECK(kFieldCount == 10);
+    CHECK(kFieldCount == 11);
 }
 
 // Av per fas i Stolptabell efter: fälten, motsvarigheten i före och kolumnordningarna.
@@ -171,11 +184,116 @@ void testPhaseFields()
     CHECK(beforeField(kLkl) == kLkl && beforeField(kPole) == kPole);
 
     CHECK(beforeColumns() == std::vector<int>({kPole, kNorth, kEast, kHeight, kSpan, kAh, kAv, kLkl}));
-    CHECK(afterColumns() == std::vector<int>({kPole, kNorth, kEast, kHeight, kSpan, kAh, kAv, kAv2, kAv3, kLkl}));
+    CHECK(afterColumns() ==
+          std::vector<int>({kPole, kNorth, kEast, kHeight, kZFas2, kSpan, kBreakAngle, kAh, kAv, kAv2, kAv3, kLkl}));
 
     std::vector<PoleRow> rows(1);
     applyEdits(rows, {{0, kAv2, "5"}, {0, kAv3, "6"}});
     CHECK(rows[0].av2 == "5" && rows[0].av3 == "6");
+}
+
+// Brytvinkeln är en uträknad kolumn utan fält: den står efter Avstånd föregående i efter, men
+// ingen fältfunktion tar emot den och en ändring av den ändrar ingenting.
+void testBreakAngleColumn()
+{
+    CHECK(kBreakAngle == 11 && kBreakAngle >= kFieldCount);
+    CHECK(std::find(afterColumns().begin(), afterColumns().end(), kBreakAngle) != afterColumns().end());
+    CHECK(std::find(beforeColumns().begin(), beforeColumns().end(), kBreakAngle) == beforeColumns().end());
+    CHECK(afterColumns()[5] == kSpan && afterColumns()[6] == kBreakAngle && afterColumns()[7] == kAh);
+
+    CHECK(!acceptField(kBreakAngle, "12"));
+    CHECK(!isNumberColumn(kBreakAngle));
+    CHECK(columnName(kBreakAngle).empty() && afterColumnName(kBreakAngle).empty());
+
+    PoleRow row = {"A", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
+    const PoleRow constRow = row;
+    CHECK(field(constRow, kBreakAngle).empty());
+    CHECK(displayText(row, kBreakAngle).empty() && copyText(row, kBreakAngle).empty());
+    CHECK(!numberValue(row, kBreakAngle));
+
+    std::vector<PoleRow> rows = {row};
+    applyEdits(rows, {{0, kBreakAngle, "99"}});
+    CHECK(rows == std::vector<PoleRow>{row});
+}
+
+// Koordinat Z FAS2: ett vanligt talfält som bara finns i efter och jämförs med sig själv (alltid tomt i före).
+void testZFas2()
+{
+    PoleRow row;
+    field(row, kZFas2) = "1234.5";
+    CHECK(row.zFas2 == "1234.5");
+    const PoleRow& constRow = row;
+    CHECK(field(constRow, kZFas2) == "1234.5");
+    CHECK(acceptField(kZFas2, "73,01") == std::optional<std::string>("73.01"));
+    CHECK(!acceptField(kZFas2, "abc"));
+    CHECK(displayText(row, kZFas2) == tabletext::formatDecimalText("1234.500", ',', true));
+    CHECK(copyText(row, kZFas2) == "1234,500");
+    CHECK(displayText(row, kZFas2) == "1" + nbsp() + "234,500");
+    CHECK(!isEmptyRow(row));
+    CHECK(isEmptyRow(PoleRow{}));
+    row.zFas2 = "abc";
+    CHECK(firstInvalidColumn(row) == std::optional<int>(kZFas2));
+    CHECK(beforeField(kZFas2) == kZFas2);
+
+    std::vector<PoleRow> rows(1);
+    applyEdits(rows, {{0, kZFas2, "5"}});
+    CHECK(rows[0].zFas2 == "5");
+}
+
+// Höjden över mark i mm: tabellen i planen 7.3, exakt i decimaltext.
+void testZFas2AboveGround()
+{
+    struct Case {
+        const char* mark;
+        const char* zFas2;
+        std::optional<std::string> mm;
+    };
+    const std::string n = nbsp();
+    const std::vector<Case> cases = {
+        {"45.123", "68.133", "23010"},
+        {"50.1234", "73.1339", "23011"},
+        {"45.123", "45.1225", "-1"},
+        {"45.123", "45.1234", "0"},
+        {"45.123", "45.1226", "0"},
+        {"50", "49.85", "-150"},
+        {"-10", "1234.5", "1244500"},
+        {"0", "0.0004999999999999999", "0"},
+        {"0", "0.0005", "1"},
+        {"", "68.133", std::nullopt},
+        {"45.123", "", std::nullopt},
+    };
+    for (const Case& c : cases) {
+        PoleRow row;
+        row.height = c.mark;
+        row.zFas2 = c.zFas2;
+        CHECK(zFas2AboveGroundMm(row) == c.mm);
+        const std::string expected =
+            c.mm ? tabletext::formatDecimalText(*c.mm, ',', true) + " mm" : std::string();
+        CHECK(zFas2AboveGroundText(row) == expected);
+    }
+
+    PoleRow row;
+    row.height = "45.123";
+    row.zFas2 = "68.133";
+    CHECK(zFas2AboveGroundText(row) == "23" + n + "010 mm");
+    row.zFas2 = "45.1225";
+    CHECK(zFas2AboveGroundText(row) == "-1 mm");
+    row.zFas2 = "49.85";
+    row.height = "50";
+    CHECK(zFas2AboveGroundText(row) == "-150 mm");
+    row.height = "-10";
+    row.zFas2 = "1234.5";
+    CHECK(zFas2AboveGroundText(row) == "1" + n + "244" + n + "500 mm");
+    row.height = "0";
+    row.zFas2 = "0.0004999999999999999";
+    CHECK(zFas2AboveGroundText(row) == "0 mm");
+
+    // Ogiltig text är inte kanonisk decimaltext och ger inget svar.
+    PoleRow bad;
+    bad.height = "abc";
+    bad.zFas2 = "68.133";
+    CHECK(!zFas2AboveGroundMm(bad));
+    CHECK(zFas2AboveGroundText(bad).empty());
 }
 
 // applyEdits skapar tomma rader fram till en rad bortom slutet och ignorerar ogiltiga ändringar.
@@ -268,7 +386,7 @@ void testRowIds()
     assignRowIds(none);
     CHECK(none.empty());
 
-    // Ett id är inget fält: en rad med bara id är tom, och fälten 0-9 visar det aldrig.
+    // Ett id är inget fält: en rad med bara id är tom, och fälten 0-10 visar det aldrig.
     PoleRow idOnly = withId(12);
     CHECK(isEmptyRow(idOnly));
     for (int c = 0; c < kFieldCount; ++c) {
@@ -310,6 +428,9 @@ int main()
     testDisplayAndNumber();
     testFieldAndNames();
     testPhaseFields();
+    testBreakAngleColumn();
+    testZFas2();
+    testZFas2AboveGround();
     testApplyEdits();
     testTrimAndSave();
     testFirstInvalidColumn();

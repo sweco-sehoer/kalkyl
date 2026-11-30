@@ -1133,8 +1133,8 @@ std::string MainWindow::rangeNote(Stage stage, int first, int last) const
 }
 
 // Kopiera från Stolptabell före…: är före tom visas en ruta. Har efter rader frågas först, med
-// antalen ändrade och nya rader. Vid Ja eller en tom efter ersätts efter, och inställningen
-// och tabellen läses om.
+// antalen ändrade och nya rader, linhöjderna som tas bort och antalet rader som har Koordinat Z
+// FAS2 (som töms). Vid Ja eller en tom efter ersätts efter, och inställningen och tabellen läses om.
 void MainWindow::copyBeforeToAfterAsked()
 {
     commitEdits();
@@ -1162,12 +1162,21 @@ void MainWindow::copyBeforeToAfterAsked()
             hasHeights = !heights.value().spans.empty() || !heights.value().topAv.empty();
         else
             gfx::log("Linhöjderna kunde inte läsas: %s", heights.error().detail.c_str());
+        // Koordinat Z FAS2 finns bara i efter och tömmer kopieringen, så frågan räknar raderna med värde.
+        const auto zFas2Rows = static_cast<std::size_t>(
+            std::count_if(after.begin(), after.end(), [](const kalkyl::poletable::PoleRow& row) { return !row.zFas2.empty(); }));
+        std::string zFas2Note;
+        if (zFas2Rows == 1)
+            zFas2Note = " Koordinat Z FAS2 töms på 1 rad, eftersom Stolptabell före inte har den.";
+        else if (zFas2Rows > 1)
+            zFas2Note = " Koordinat Z FAS2 töms på " + std::to_string(zFas2Rows) +
+                        " rader, eftersom Stolptabell före inte har den.";
         const std::string text =
             "Ersätta Stolptabell efter med en kopia av Stolptabell före?" + kNl + kNl + "Stolptabell efter har " +
             std::to_string(after.size()) + " rader, varav " + std::to_string(changed) + " ändrade och " +
             std::to_string(added) + " nya jämfört med före. De ersätts av före-tabellens " +
             std::to_string(before.size()) + " rader, och start och slut och automatiskt läge blir som i före." +
-            (hasHeights ? " Linhöjderna i fliken Linhöjder tas bort." : "");
+            (hasHeights ? " Linhöjderna i fliken Linhöjder tas bort." : "") + zFas2Note;
         if (glaze::messageBox(*this, text, "Kopiera från Stolptabell före", glaze::MessageBoxButtons::YesNo,
                               glaze::MessageBoxType::Warning) != glaze::DialogResult::Yes)
             return;

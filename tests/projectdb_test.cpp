@@ -534,7 +534,7 @@ void testSchemaTables()
         return;
     CHECK(countIn(created.value(), kNineteenTablesSql) == 19);
     CHECK(countIn(created.value(), "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 8);
+    CHECK(projectdb::kSchemaVersion == 9);
 }
 
 // Skapar en projektfil med bara tabellen project, som i v0.1.0, och angiven user_version.
@@ -3979,7 +3979,7 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262', '362', 
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 8);
+    CHECK(projectdb::kSchemaVersion == 9);
     CHECK(countIn(p, kNineteenTablesSql) == 19);
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE row_id = position + 1") == 3);
     CHECK(countIn(p, "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'pole_after_row_id'") == 1);
@@ -4012,6 +4012,167 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262', '362', 
     const std::vector<poletable::PoleRow> grown = afterRows(reopened.value());
     CHECK(grown.size() == 4 && grown[3].id == 4 && grown[3].pole == "ST0380");
     CHECK(hasSpan(storedOf(reopened.value()), 1, 3, "12.5", "", ""));
+}
+
+// Ett projekt från v0.7.0 (steg 1–8, user_version 8) migreras till steg 9: coord_z_fas2 finns i
+// pole_after men inte i pole_before, alla rader har tom zFas2 och allt annat, också linhöjderna, är
+// orört. Ett värde i zFas2 sparas, publiceras och finns kvar efter omöppning.
+void testMigrateFromStep8()
+{
+    const std::string path = join(g_share, "Från steg 8.kalkyl");
+    if (!writeV040Project(path))
+        return;
+    {
+        auto d = db::Database::open(path, db::OpenOptions{});
+        CHECK(d.ok());
+        if (!d.ok())
+            return;
+        bool ok = d.value().exec(std::string(projectdb::dev::kStep5)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep6)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep7)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep8)).ok();
+        ok = ok && d.value().exec(R"sql(
+PRAGMA user_version = 8;
+INSERT INTO pole_after(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av2, av3, row_id)
+VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262', '362', '360', 1),
+       (1, '', NULL, NULL, NULL, NULL, NULL, NULL, '', NULL, NULL, 2),
+       (2, 'ST0379', NULL, '12', '320', NULL, NULL, '41.5', '', NULL, '5', 3);
+INSERT INTO line_height_span(row_a, row_b, outer_m, middle_m, top_m) VALUES (1, 3, '12.5', NULL, '7.25');
+INSERT INTO line_height_pole(row_id, top_av) VALUES (3, '265.9');
+)sql").ok();
+        CHECK(ok);
+        if (!ok)
+            return;
+    }
+    CHECK(scalar(path, "PRAGMA user_version") == 8);
+
+    auto opened = projectdb::ProjectDb::open(path, options());
+    CHECK(opened.ok());
+    if (!opened.ok()) {
+        std::cerr << opened.error().message << " / " << opened.error().detail << std::endl;
+        return;
+    }
+    projectdb::ProjectDb& p = opened.value();
+    CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
+    CHECK(projectdb::kSchemaVersion == 9);
+    CHECK(countIn(p, kNineteenTablesSql) == 19);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_after') WHERE name = 'coord_z_fas2'") == 1);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_before') WHERE name = 'coord_z_fas2'") == 0);
+    CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NULL") == 3);
+    checkV040Data(p, false);
+    std::vector<poletable::PoleRow> after = afterRows(p);
+    CHECK(after.size() == 3);
+    if (after.size() != 3)
+        return;
+    CHECK(after[0].id == 1 && after[1].id == 2 && after[2].id == 3);
+    CHECK(after[0].zFas2.empty() && after[1].zFas2.empty() && after[2].zFas2.empty());
+    CHECK(after[0].pole == "ST0378" && after[0].av == "363" && after[0].av2 == "362" && after[0].av3 == "360");
+    CHECK(after[0].height == "44.19" && after[0].lkl == "255/262");
+    CHECK(poletable::isEmptyRow(after[1]));
+    CHECK(after[2].pole == "ST0379" && after[2].ah == "12" && after[2].av2.empty() && after[2].av3 == "5");
+    CHECK(hasSpan(storedOf(p), 1, 3, "12.5", "", "7.25"));
+    CHECK(storedOf(p).topAv.count(3) == 1);
+
+    // Ett värde i zFas2 på första raden sparas, publiceras och finns kvar efter omöppning.
+    after[0].zFas2 = "68.133";
+    CHECK(projectdb::setPoles(p, Stage::After, after).ok());
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    const std::vector<poletable::PoleRow> back = afterRows(reopened.value());
+    CHECK(back.size() == 3);
+    if (back.size() == 3) {
+        CHECK(back[0].zFas2 == "68.133" && back[0].id == 1 && back[1].zFas2.empty() && back[2].zFas2.empty());
+        CHECK(back[2].id == 3);
+    }
+    CHECK(hasSpan(storedOf(reopened.value()), 1, 3, "12.5", "", "7.25"));
+    CHECK(storedOf(reopened.value()).topAv.count(3) == 1);
+}
+
+// Koordinat Z FAS2: sparas bara i efter (tur och retur, en rad med bara zFas2 sparas och får
+// id), före sparar den aldrig, ogiltig text ger Invalid med kolumnens namn, kopieringen från före
+// tömmer den, och en ändring av bara zFas2 rör varken linhöjderna eller de automatiska beräkningarna.
+void testPoleZFas2()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Z FAS2", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+
+    // Efter: värdet och en rad med bara zFas2 läses tillbaka exakt.
+    std::vector<poletable::PoleRow> rows = {poleRow("A", "300", "", "", "", "", "50", ""),
+                                            poleRow("", "", "", "", "", "", "", "")};
+    rows[0].zFas2 = "73.0105";
+    rows[1].zFas2 = "12.50";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    std::vector<poletable::PoleRow> back = afterRows(p);
+    CHECK(back.size() == 2);
+    if (back.size() == 2) {
+        CHECK(back[0].zFas2 == "73.0105" && back[0].height == "50" && back[0].id > 0);
+        CHECK(back[1].pole.empty() && back[1].zFas2 == "12.50" && back[1].id > 0 && back[1].id != back[0].id);
+    }
+    CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NOT NULL") == 2);
+
+    // Före: värdet sparas inte.
+    CHECK(projectdb::setPolesBefore(p, rows).ok());
+    auto before = projectdb::polesBefore(p);
+    CHECK(before.ok() && before.value().size() == 2);
+    if (before.ok() && before.value().size() == 2) {
+        CHECK(before.value()[0].zFas2.empty() && before.value()[1].zFas2.empty());
+        CHECK(before.value()[0].height == "50");
+    }
+
+    // Fel: ogiltigt tal i efter och i före, och inget ändras.
+    std::vector<poletable::PoleRow> bad = rows;
+    bad[0].zFas2 = "abc";
+    auto badAfter = projectdb::setPoles(p, Stage::After, bad);
+    CHECK(!badAfter.ok() && badAfter.error().code == ErrorCode::Invalid);
+    if (!badAfter.ok())
+        CHECK(badAfter.error().message ==
+              "Stolptabell efter har ett ogiltigt tal på rad 1 i kolumnen Koordinat Z FAS2.");
+    CHECK(afterRows(p)[0].zFas2 == "73.0105");
+    bad = rows;
+    bad[0].height = "abc";
+    auto badBefore = projectdb::setPolesBefore(p, bad);
+    CHECK(!badBefore.ok() && badBefore.error().code == ErrorCode::Invalid);
+    if (!badBefore.ok())
+        CHECK(badBefore.error().message ==
+              "Stolptabell före har ett ogiltigt tal på rad 1 i kolumnen Koordinat Z mark.");
+
+    // Bara zFas2 ändras: linhöjderna och de automatiska beräkningarnas modified_utc är orörda.
+    CHECK(projectdb::setPolesBefore(p, annexRows()).ok());
+    CHECK(projectdb::setAutoSettings(p, Stage::Before, standardSettings()).ok());
+    CHECK(projectdb::copyBeforeToAfter(p).ok());
+    std::vector<poletable::PoleRow> after = afterRows(p);
+    CHECK(after.size() == 10);
+    if (after.size() != 10)
+        return;
+    CHECK(projectdb::setSpanHeight(p, lineheight::spanKey(4, 5), lineheight::Part::Outer, "12.33").ok());
+    CHECK(projectdb::setTopAv(p, 5, "265.9332").ok());
+    const lineheight::StoredHeights heights = storedOf(p);
+    const std::string dummy = "2000-01-01T00:00:00Z";
+    CHECK(p.local().exec("UPDATE normal_span SET modified_utc = '" + dummy + "'").ok());
+    CHECK(p.local().exec("UPDATE line_calc SET modified_utc = '" + dummy + "'").ok());
+    after[4].zFas2 = "70.5";
+    after[6].zFas2 = "71";
+    CHECK(projectdb::setPoles(p, Stage::After, after).ok());
+    CHECK(storedOf(p) == heights);
+    CHECK(countIn(p, "SELECT count(*) FROM normal_span WHERE modified_utc <> '" + dummy + "'") == 0);
+    CHECK(countIn(p, "SELECT count(*) FROM line_calc WHERE modified_utc <> '" + dummy + "'") == 0);
+    CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NOT NULL") == 2);
+    checkAutoMatches(p);
+
+    // Kopieringen från före tömmer zFas2 på alla rader.
+    CHECK(projectdb::copyBeforeToAfter(p).ok());
+    back = afterRows(p);
+    CHECK(back.size() == 10);
+    for (const poletable::PoleRow& row : back)
+        CHECK(row.zFas2.empty());
+    CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NOT NULL") == 0);
 }
 
 // Provprojektet för röktestet: ligger kvar i KALKYL_PROV_DIR och är stängt och olåst. Det har
@@ -4058,6 +4219,9 @@ void testProvProject()
         after[4].spanM = "365";
         after[5].spanM = "295";
         after.push_back(poleRow("ST0110", "270", "270", "260", "6508990.00", "411570.00", "39.0", ""));
+        // Koordinat Z FAS2 på ST0104 (Z mark 47.5, höjd över mark 23 010 mm) och ST0105 (Z mark 50.0, 20 250 mm).
+        after[4].zFas2 = "70.51";
+        after[5].zFas2 = "70.25";
         CHECK(projectdb::setPoles(p, Stage::After, after).ok());
         checkAutoMatches(p);
         // Linhöjder för spannen runt ST0104 och ST0105 (radernas id 5 och 6) och topplinans Av för ST0104.
@@ -4130,6 +4294,8 @@ int main()
     testPoleImportUntouched();
     testPoleImportInvalid();
     testMigrateFromStep7();
+    testMigrateFromStep8();
+    testPoleZFas2();
     testRowIds();
     testLineHeights();
     testLineHeightsFollowAfter();

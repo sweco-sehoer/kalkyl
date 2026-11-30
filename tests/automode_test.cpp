@@ -227,6 +227,80 @@ void testCoordinateSpans()
         CHECK(near(span.calc.result->anExact, std::sqrt((125e6 + 27e6) / 800.0), 1e-6));
 }
 
+// En rad med bara Stolpnr, N och E.
+PoleRow coordRow(const std::string& pole, const std::string& north, const std::string& east)
+{
+    PoleRow row;
+    row.pole = pole;
+    row.north = north;
+    row.east = east;
+    return row;
+}
+
+// Brytvinkeln i gon: plus höger och minus vänster, tom för första och sista stolpen, helt tomma
+// rader hoppas över, saknade koordinater och sammanfallande punkter ger inget värde, och
+// resultatet har alltid lika många poster som rader.
+void testBreakAngles()
+{
+    // Kedjan i planen, med en helt tom rad mitt i.
+    const std::vector<PoleRow> chain = {
+        coordRow("A", "0", "0"),     coordRow("B", "100", "0"),   coordRow("C", "200", "0"),
+        coordRow("D", "200", "100"), PoleRow{},                   coordRow("E", "100", "100"),
+        coordRow("F", "100", "200"), coordRow("G", "200", "300"),
+    };
+    const auto angles = breakAngles(chain);
+    CHECK(angles.size() == chain.size());
+    if (angles.size() == chain.size()) {
+        CHECK(!angles[0]);
+        CHECK(angles[1] && near(*angles[1], 0.0, 1e-9));
+        CHECK(angles[1] && !std::signbit(*angles[1]));
+        CHECK(angles[2] && near(*angles[2], 100.0, 1e-9));
+        CHECK(angles[3] && near(*angles[3], 100.0, 1e-9));
+        CHECK(!angles[4]);
+        CHECK(angles[5] && near(*angles[5], -100.0, 1e-9));
+        CHECK(angles[6] && near(*angles[6], -50.0, 1e-9));
+        CHECK(!angles[7]);
+    }
+
+    // Avrundat till två decimaler: atan(0,01) är 0,6366 gon.
+    const auto rounded = breakAngles({coordRow("A", "0", "0"), coordRow("B", "100", "0"), coordRow("C", "200", "1")});
+    CHECK(rounded.size() == 3 && rounded[1] && *rounded[1] == 0.64);
+
+    // SWEREF 99: stora koordinater ger samma vinkel.
+    const auto sweref = breakAngles({coordRow("A", "7047000", "588700"), coordRow("B", "7047300", "588700"),
+                                     coordRow("C", "7047300", "589100")});
+    CHECK(sweref.size() == 3 && sweref[1] && near(*sweref[1], 100.0, 1e-9));
+
+    // Saknad E eller ogiltig N på X: stolpen och båda grannarna blir tomma (D är sist och saknar granne).
+    for (const PoleRow& bad : {coordRow("X", "200", ""), coordRow("X", "abc", "0")}) {
+        const auto missing = breakAngles({coordRow("A", "0", "0"), coordRow("B", "100", "0"), bad,
+                                          coordRow("C", "300", "0"), coordRow("D", "400", "0")});
+        CHECK(missing.size() == 5);
+        for (std::size_t i = 1; i < missing.size() && i < 5; ++i)
+            CHECK(!missing[i]);
+    }
+
+    // Samma punkt två gånger i följd: ingen riktning.
+    const auto same = breakAngles({coordRow("A", "0", "0"), coordRow("B", "100", "0"), coordRow("C", "100", "0"),
+                                   coordRow("D", "200", "0")});
+    CHECK(same.size() == 4 && !same[0] && !same[1] && !same[2] && !same[3]);
+
+    // Hel vändning ger 200, inte -200.
+    const auto turn = breakAngles({coordRow("A", "0", "0"), coordRow("B", "100", "0"), coordRow("C", "0", "0")});
+    CHECK(turn.size() == 3 && turn[1] && *turn[1] == 200.0);
+
+    // En rad med bara Stolpnr bryter kedjan.
+    const auto broken = breakAngles({coordRow("A", "0", "0"), coordRow("B", "", ""), coordRow("C", "100", "0"),
+                                     coordRow("D", "100", "100")});
+    CHECK(broken.size() == 4 && !broken[1] && !broken[2]);
+
+    // Storleken: tom lista, en rad och två rader.
+    CHECK(breakAngles({}).empty());
+    CHECK(breakAngles({coordRow("A", "0", "0")}).size() == 1 && !breakAngles({coordRow("A", "0", "0")})[0]);
+    const auto two = breakAngles({coordRow("A", "0", "0"), coordRow("B", "1", "1")});
+    CHECK(two.size() == 2 && !two[0] && !two[1]);
+}
+
 // Normalspannet för sträckorna i bilaga A före och efter ombyggnad, och en sträcka med fel.
 void testRangeSpan()
 {
@@ -521,6 +595,39 @@ void testRestoreFromBefore()
     CHECK(!restoreFromBefore(dupBefore, amb, 3, kSpan));
 }
 
+// Koordinat Z FAS2 finns bara i efter och är alltid tom i före: ett ifyllt värde är en ändring,
+// och återställningen tömmer cellen.
+void testCompareZFas2()
+{
+    using namespace kalkyl::poletable;
+    const std::vector<PoleRow> before = appendixA();
+    std::vector<PoleRow> after = asAfter(before);
+    after[1].zFas2 = "68.133";                   // bara Z FAS2: ändrad
+    after[2].zFas2 = "70";
+    after[2].ah = "301";                         // ändrad Ah och Z FAS2
+    after[3] = PoleRow{};
+    after[3].zFas2 = "5";                        // bara Z FAS2, utan Stolpnr: ny
+
+    const std::vector<RowCompare> cmp = compareAfter(before, after);
+    CHECK(cmp[0].state == RowState::Same);       // tom Z FAS2 som i före
+    CHECK(cmp[1].state == RowState::Changed);
+    CHECK(cmp[1].beforeRow == 1);
+    std::array<bool, kFieldCount> onlyZ{};
+    onlyZ[kZFas2] = true;
+    CHECK(cmp[1].changed == onlyZ);
+
+    CHECK(cmp[2].state == RowState::Changed);
+    CHECK(cmp[2].changed[kAh] && cmp[2].changed[kZFas2]);
+
+    CHECK(cmp[3].state == RowState::New);
+
+    const std::optional<Edit> z = restoreFromBefore(before, cmp, 1, kZFas2);
+    CHECK(z && z->row == 1 && z->column == kZFas2 && z->text.empty());
+    CHECK(!restoreFromBefore(before, cmp, 1, kAh));
+    const std::optional<Edit> ah = restoreFromBefore(before, cmp, 2, kAh);
+    CHECK(ah && ah->row == 2 && ah->column == kAh && ah->text == "300");
+}
+
 } // namespace
 
 int main()
@@ -528,12 +635,14 @@ int main()
     testFindRange();
     testSpanPoles();
     testCoordinateSpans();
+    testBreakAngles();
     testRangeSpan();
     testRangeStatus();
     testDuplicatePoles();
     testCompareAfter();
     testTableMarks();
     testRestoreFromBefore();
+    testCompareZFas2();
     if (g_failures != 0) {
         std::cerr << g_failures << " kontroller misslyckades" << std::endl;
         return 1;

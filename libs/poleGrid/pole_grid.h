@@ -47,10 +47,17 @@ struct PoleLooks {
     // Spannlängd föreg. ur koordinaterna per rad (automode::coordinateSpans). PoleGrid räknar
     // den själv ur sina rader i applyLooks, så värden behöver inte sätta den.
     std::vector<std::optional<double>> coordinateSpans;
+    // Kedjeinfästningens höjd över mark per rad som tooltiptext (poletable::zFas2AboveGroundText,
+    // "23 010 mm"), tom när den inte går att räkna. PoleGrid räknar den själv ur sina rader i
+    // applyLooks, så värden behöver inte sätta den.
+    std::vector<std::string> zFas2Heights;
+    // Brytvinkeln i gon per rad (automode::breakAngles). PoleGrid räknar den själv ur sina rader i
+    // fill och applyLooks, så värden behöver inte sätta den.
+    std::vector<std::optional<double>> breakAngles;
 };
 
 // En cells utseende utan markering: bakgrunden, tooltipen, om Stolpplats får flaggan och om
-// Spannlängd föreg. är räknad ur koordinaterna (cellen får då Σ-bilden).
+// Spannlängd föreg. eller Brytvinkel är räknad ur koordinaterna (cellen får då Σ-bilden).
 struct CellLook {
     std::optional<gfx::Color> background;
     std::string toolTip;
@@ -58,12 +65,12 @@ struct CellLook {
     bool computed = false;
 };
 
-// Texten för en spannlängd räknad ur koordinaterna: två decimaler, decimalkomma och, med
+// Texten för ett värde räknat ur koordinaterna (spannlängden eller brytvinkeln): två decimaler, decimalkomma och, med
 // group, tusentalsavgränsare som i tabellen. Utan grupp är den texten som kopieras.
 std::string computedSpanText(double meters, bool group);
 
-// Cellens utseende ur märkena och jämförelsen (planen 8.4). column är fältet 0-9 (poletable), och
-// -1 (radera-kolumnen) ger bara radens ton. dataRows är antalet datarader; raden dataRows är den
+// Cellens utseende ur märkena och jämförelsen. column är fältet 0-10 (poletable), kBreakAngle
+// ger radens ton och Σ-bilden när vinkeln finns, och -1 (radera-kolumnen) ger bara radens ton. dataRows är antalet datarader; raden dataRows är den
 // tomma raden sist. pole är radens Stolpplats, som tooltipen för en ny eller osäker rad nämner.
 // Ren funktion som testas utan fönster.
 CellLook cellLook(const PoleLooks& looks, int row, int column, int dataRows, std::string_view pole = {});
@@ -147,7 +154,8 @@ private:
     // Modellens rader för Pole-raderna i rektangelns rader, stigande.
     std::vector<int> selectedModelRows(const sheetgrid::CellRect& rect) const;
     // Fältets text i modellens rad: talet som det skrevs, eller i en tom Spannlängd föreg. värdet
-    // ur koordinaterna. group ger tusentalsavgränsare (visning), annars kopieringens text.
+    // ur koordinaterna. Brytvinkeln (poletable::kBreakAngle) ges ur looks_.breakAngles. group ger
+    // tusentalsavgränsare (visning), annars kopieringens text.
     std::string cellText(int row, int field, bool group) const;
     // Sant när rows_ skiljer sig från det senast sparade.
     bool dirty() const;

@@ -1,5 +1,6 @@
 #include "tableText/table_text.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -61,6 +62,99 @@ bool hasInnerBreak(std::string_view text)
 {
     const std::string inner = trimmed(text);
     return inner.find_first_of(std::string{char{9}, char{10}, char{13}}) != std::string::npos;
+}
+
+// Ett kanoniskt tal delat i tecken, heltalssiffror och decimaler.
+struct DecimalParts {
+    bool negative = false;
+    std::string intDigits;
+    std::string decDigits;
+};
+
+// Delar en kanonisk decimaltext. Tomt svar när texten är tom eller inte kanonisk.
+std::optional<DecimalParts> splitCanonical(std::string_view text)
+{
+    if (text.empty())
+        return std::nullopt;
+    const auto canonical = normalizeDecimal(text);
+    if (!canonical || *canonical != text)
+        return std::nullopt;
+    DecimalParts parts;
+    std::string_view body = text;
+    if (body[0] == '-') {
+        parts.negative = true;
+        body.remove_prefix(1);
+    }
+    const std::size_t dot = body.find('.');
+    parts.intDigits = std::string(body.substr(0, dot));
+    if (dot != std::string_view::npos)
+        parts.decDigits = std::string(body.substr(dot + 1));
+    return parts;
+}
+
+// Fyller på med nollor till vänster tills strängen är width tecken lång.
+std::string padLeft(std::string digits, std::size_t width)
+{
+    if (digits.size() < width)
+        digits.insert(0, width - digits.size(), '0');
+    return digits;
+}
+
+// Jämför två siffersträngar av samma längd som tal: -1, 0 eller 1.
+int compareDigits(const std::string& a, const std::string& b)
+{
+    return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+// Summan av två siffersträngar av samma längd. Svaret kan bli en siffra längre.
+std::string addDigits(const std::string& a, const std::string& b)
+{
+    std::string out(a.size(), '0');
+    int carry = 0;
+    for (std::size_t i = a.size(); i-- > 0;) {
+        const int sum = (a[i] - '0') + (b[i] - '0') + carry;
+        out[i] = static_cast<char>('0' + sum % 10);
+        carry = sum / 10;
+    }
+    if (carry > 0)
+        out.insert(out.begin(), '1');
+    return out;
+}
+
+// Skillnaden a − b av två siffersträngar av samma längd där a >= b.
+std::string subtractDigits(const std::string& a, const std::string& b)
+{
+    std::string out(a.size(), '0');
+    int borrow = 0;
+    for (std::size_t i = a.size(); i-- > 0;) {
+        int diff = (a[i] - '0') - (b[i] - '0') - borrow;
+        borrow = diff < 0 ? 1 : 0;
+        if (diff < 0)
+            diff += 10;
+        out[i] = static_cast<char>('0' + diff);
+    }
+    return out;
+}
+
+// Bygger kanonisk text ur siffror och antal decimaler: heltalsdelen utan inledande nollor (minst en
+// siffra) och inget minustecken när alla siffror är noll.
+std::string buildCanonical(bool negative, std::string digits, std::size_t scale)
+{
+    digits = padLeft(std::move(digits), scale + 1);
+    std::string intPart = digits.substr(0, digits.size() - scale);
+    const std::string decPart = digits.substr(digits.size() - scale);
+    const std::size_t firstNonZero = intPart.find_first_not_of('0');
+    intPart = firstNonZero == std::string::npos ? std::string("0") : intPart.substr(firstNonZero);
+    const bool zero = intPart == "0" && decPart.find_first_not_of('0') == std::string::npos;
+    std::string out;
+    if (negative && !zero)
+        out.push_back('-');
+    out += intPart;
+    if (scale > 0) {
+        out.push_back('.');
+        out += decPart;
+    }
+    return out;
 }
 
 } // namespace
@@ -210,6 +304,69 @@ std::string formatDecimalText(std::string_view canonical, char separator, bool g
         out += canonical.substr(dot + 1);
     }
     return out;
+}
+
+// a − b på siffrorna. Talen jämkas till lika många decimaler, och beloppen adderas när tecknen
+// skiljer sig och dras annars den mindre från den större, med tecknet efter det större beloppet.
+std::optional<std::string> subtractDecimalText(std::string_view a, std::string_view b)
+{
+    const auto pa = splitCanonical(a);
+    const auto pb = splitCanonical(b);
+    if (!pa || !pb)
+        return std::nullopt;
+    const std::size_t scale = std::max(pa->decDigits.size(), pb->decDigits.size());
+    std::string da = pa->intDigits + pa->decDigits + std::string(scale - pa->decDigits.size(), '0');
+    std::string db = pb->intDigits + pb->decDigits + std::string(scale - pb->decDigits.size(), '0');
+    const std::size_t width = std::max(da.size(), db.size());
+    da = padLeft(std::move(da), width);
+    db = padLeft(std::move(db), width);
+
+    if (pa->negative != pb->negative)
+        return buildCanonical(pa->negative, addDigits(da, db), scale);
+    if (compareDigits(da, db) >= 0)
+        return buildCanonical(pa->negative, subtractDigits(da, db), scale);
+    return buildCanonical(!pa->negative, subtractDigits(db, da), scale);
+}
+
+// Flyttar decimalpunkten power steg åt höger på siffersträngen, med nollor där siffror saknas.
+std::string shiftDecimalText(std::string_view canonical, int power)
+{
+    if (power < 0)
+        return std::string();
+    const auto parts = splitCanonical(canonical);
+    if (!parts)
+        return std::string();
+    const std::size_t shift = static_cast<std::size_t>(power);
+    std::string digits = parts->intDigits;
+    std::string decimals;
+    if (parts->decDigits.size() <= shift) {
+        digits += parts->decDigits + std::string(shift - parts->decDigits.size(), '0');
+    } else {
+        digits += parts->decDigits.substr(0, shift);
+        decimals = parts->decDigits.substr(shift);
+    }
+    return buildCanonical(parts->negative, digits + decimals, decimals.size());
+}
+
+// Avrundar halvt bort från noll: decimaler efter decimals tas bort och beloppet ökas med ett steg
+// när första borttagna siffran är 5 eller mer. Färre decimaler fylls ut med nollor.
+std::string roundDecimalText(std::string_view canonical, int decimals)
+{
+    if (decimals < 0)
+        return std::string();
+    const auto parts = splitCanonical(canonical);
+    if (!parts)
+        return std::string();
+    const std::size_t scale = static_cast<std::size_t>(decimals);
+    if (parts->decDigits.size() <= scale) {
+        return buildCanonical(parts->negative,
+                              parts->intDigits + parts->decDigits + std::string(scale - parts->decDigits.size(), '0'),
+                              scale);
+    }
+    std::string kept = parts->intDigits + parts->decDigits.substr(0, scale);
+    if (parts->decDigits[scale] >= '5')
+        kept = addDigits(kept, padLeft("1", kept.size()));
+    return buildCanonical(parts->negative, kept, scale);
 }
 
 // Texten utan ASCII-blanktecken i början och slutet, samma blanktecken som tolkningen hoppar över.

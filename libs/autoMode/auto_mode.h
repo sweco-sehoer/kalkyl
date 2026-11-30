@@ -39,8 +39,14 @@ RangeRows findRange(const std::vector<poletable::PoleRow>& rows, const PoleRange
 // gånger) ger inget värde.
 std::vector<std::optional<double>> coordinateSpans(const std::vector<poletable::PoleRow>& rows);
 
+// Brytvinkeln i gon vid varje stolpe, en post per rad, ur Koordinat N och E för närmast föregående
+// och närmast följande rad som inte är helt tom. Plus är högervinkel och minus vänstervinkel i
+// tabellens ordning, avrundad till två decimaler i (-200, 200]. Första och sista stolpen, en helt
+// tom rad, en stolpe med en granne utan N eller E och sammanfallande punkter ger inget värde.
+std::vector<std::optional<double>> breakAngles(const std::vector<poletable::PoleRow>& rows);
+
 // Raderna first..last som normalspannets stolpar, i tabellens ordning: Stolpplats som Stpnr,
-// Spannlängd föreg. som spannlängd och Koordinat H som H (poletable::numberValue). En tom
+// Spannlängd föreg. som spannlängd och Koordinat Z mark som H (poletable::numberValue). En tom
 // spannlängd tas ur koordinaterna (coordinateSpans) när det går, och andra tomma tal blir tomma.
 // first < 0, last utanför tabellen eller first > last ger en tom lista.
 std::vector<ancalc::SpanPole> spanPoles(const std::vector<poletable::PoleRow>& rows, int first, int last);
@@ -78,7 +84,7 @@ std::vector<std::string> duplicatePoles(const std::vector<poletable::PoleRow>& r
 // Hur en rad i Stolptabell efter förhåller sig till Stolptabell före, matchad på Stolpplats.
 enum class RowState {
     Empty,       // helt tom rad
-    Same,        // Stolpplats finns på en rad i före, och alla fält är lika
+    Same,        // Stolpplats finns på en rad i före, och alla fält som finns i före är lika
     Changed,     // Stolpplats finns på en rad i före, men minst ett fält skiljer sig
     New,         // Stolpplats finns inte i före, eller raden saknar Stolpplats
     Ambiguous,   // Stolpplats finns på flera rader i före
@@ -92,8 +98,9 @@ struct RowCompare {
     bool operator==(const RowCompare&) const = default;
 };
 
-// En jämförelse per rad i after, för alla tio fälten. Av Fas2 och Fas3 jämförs med Av i före
-// (poletable::beforeField). Talfälten jämförs som tal (44,10 och 44,1 är lika, och tomt är bara
+// En jämförelse per rad i after, för alla fält. Av Fas2 och Fas3 jämförs med Av i före
+// (poletable::beforeField), och Koordinat Z FAS2 jämförs med den alltid tomma cellen i före.
+// Talfälten jämförs som tal (44,10 och 44,1 är lika, och tomt är bara
 // lika med tomt), textfälten exakt.
 std::vector<RowCompare> compareAfter(const std::vector<poletable::PoleRow>& before,
                                      const std::vector<poletable::PoleRow>& after);
@@ -105,7 +112,7 @@ struct NamedRange {
     PoleRange range;
 };
 
-// Ett fel i en cell: raden, fältet 0-9 och texten.
+// Ett fel i en cell: raden, fältet 0-10 och texten.
 struct CellIssue {
     int row = -1;
     int column = -1;
@@ -127,8 +134,8 @@ TableMarks tableMarks(const std::vector<poletable::PoleRow>& rows, const std::ve
 
 // Ändringen som skriver tillbaka värdet ur Stolptabell före i cellen row, column i Stolptabell efter:
 // bara när raden är Changed och fältet skiljer sig (compare[row].changed), med före-cellens text som
-// den står (Av för Av Fas2 och Fas3). Tomt svar för Stolpnr (kPole), för ett fält utanför 0-9, för en
-// rad utanför compare och när cellen inte skiljer sig. compare är compareAfter(before, efter).
+// den står (Av för Av Fas2 och Fas3, tomt för Koordinat Z FAS2). Tomt svar för Stolpnr (kPole), för
+// ett fält utanför 0-10, för en rad utanför compare och när cellen inte skiljer sig. compare är compareAfter(before, efter).
 std::optional<poletable::Edit> restoreFromBefore(const std::vector<poletable::PoleRow>& before,
                                                  const std::vector<RowCompare>& compare, int row, int column);
 
