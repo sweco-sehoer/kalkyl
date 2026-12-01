@@ -32,13 +32,13 @@ struct PoleGeometry {
     bool operator==(const PoleGeometry&) const = default;
 };
 
-// Ritningens delar i meter: tvärarmen mellan fasernas infästningar, kedjorna och
-// topplinehållarna, oket mellan delledarna, infästningarna, linorna och etiketterna.
-enum class Part { Arm, Chain, Holder, Yoke, Attachment, Conductor, TopWire };
+// Ritningens delar i meter: kedjorna och topplinehållarna, oket mellan delledarna,
+// infästningarna, linorna och etiketterna. Fasernas infästningar binds inte ihop med linjer.
+enum class Part { Chain, Holder, Yoke, Attachment, Conductor, TopWire };
 struct Segment {
     Point a;
     Point b;
-    Part part = Part::Arm;
+    Part part = Part::Chain;
     bool operator==(const Segment&) const = default;
 };
 struct Dot {
@@ -65,7 +65,7 @@ struct Drawing {
 Drawing buildDrawing(const PoleGeometry& geometry);
 
 // Geometrin för den valda stolpen i fliken Sammanslagning, ritad i skala sedd i Stolptabell
-// efters riktning: tvärarmen, kedjorna, topplinehållarna, linorna med delledare, etiketter,
+// efters riktning: infästningarna, kedjorna, topplinehållarna, linorna med delledare, etiketter,
 // axlarna genom FAS2 och en skalstock. Widgeten sparar inget och tar inga inmatningar.
 class ClashGeometryView : public glaze::Panel {
 public:

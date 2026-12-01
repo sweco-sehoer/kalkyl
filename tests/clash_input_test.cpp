@@ -8,6 +8,7 @@
 
 #include "autoMode/auto_mode.h"
 #include "clashCalc/clash_input.h"
+#include "clashCalc/clash_sheet.h"
 #include "clashCalc/svk_geometry.h"
 #include "poleView/pole_view.h"
 
@@ -601,6 +602,106 @@ void testLinkedValues()
     CHECK(r.input && r.input->pole1.avM == (std::array<double, 3>{305, 310, 305}));
 }
 
+// Stolptabellens modell (clash_sheet): raderna, cellernas text, länk och lås, kontrollen av inmatad
+// text, skrivningen i posten med länkade Av och kopians text.
+void testSheet()
+{
+    // Raderna i ordning och platsen för ett fält.
+    const auto& rows = poleSheetRows();
+    CHECK(rows.size() == 33);
+    CHECK(rows.front().item == SheetItem::Status && rows.back().item == SheetItem::BreakAngle);
+    CHECK(sheetRowOf(SheetItem::Status) == 0 && sheetRowOf(SheetItem::Chain) == 2);
+    CHECK(rows[static_cast<std::size_t>(sheetRowOf(SheetItem::GeometryHeading))].kind == SheetKind::Heading);
+    CHECK(rows[static_cast<std::size_t>(sheetRowOf(SheetItem::ChainLength2))].field == Field::ChainLength);
+    CHECK(rows[static_cast<std::size_t>(sheetRowOf(SheetItem::Av3))].field == Field::Av);
+
+    // Cellerna för en ifylld hängstolpe med Av ur ST4 (300, 310, 320).
+    const std::vector<PoleRow> after = afterRows();
+    StoredPole pole = filledPole(4);
+    pole.chainLengthM[0] = "4.195";
+    SheetPoleInfo info;
+    info.status = poleStatus(pole);
+    info.values = poleValues(after[3], &pole, StoredHeights{});
+    info.ahM = 350;
+    info.breakAngleGon = -9.8;
+    const auto cell = [&](SheetItem item, CalcMode mode = CalcMode::New) { return sheetCell(item, pole, info, mode); };
+    CHECK(cell(SheetItem::Status).text == "Ifylld" && !cell(SheetItem::Status).enabled);
+    CHECK(cell(SheetItem::Chain).text == "Häng");
+    CHECK(cell(SheetItem::Phase1X).text == "-9" && cell(SheetItem::Top1Z).text == "3,81");
+    CHECK(cell(SheetItem::ChainLength1).text == "4,195" && cell(SheetItem::ChainLength1).enabled);
+    CHECK(cell(SheetItem::SameSwing).text == "false");
+    CHECK(cell(SheetItem::Av2).text == "310" && cell(SheetItem::Av2).linked && !cell(SheetItem::Av2).dim);
+    CHECK(cell(SheetItem::TopAv).text == "310" && !cell(SheetItem::TopAv).linked && cell(SheetItem::TopAv).dim);
+    CHECK(cell(SheetItem::Ah).text == "350" && cell(SheetItem::BreakAngle).text == "-9,80");
+    CHECK(cell(SheetItem::Av1, CalcMode::Excel).toolTip.find("största") != std::string::npos);
+    CHECK(cell(SheetItem::Av2, CalcMode::Excel).toolTip.find("största") == std::string::npos);
+    CHECK(cell(SheetItem::GeometryHeading).text.empty() && !cell(SheetItem::GeometryHeading).enabled);
+
+    // Saknade fält räknas i statusen, och tooltipen har hela texten.
+    StoredPole incomplete = filledPole(4);
+    incomplete.chainWeightKg = {"", "", ""};
+    info.status = poleStatus(incomplete);
+    CHECK(sheetCell(SheetItem::Status, incomplete, info, CalcMode::New).text == "Saknar 3 fält");
+    CHECK(sheetCell(SheetItem::Status, incomplete, info, CalcMode::New).toolTip ==
+          "Saknar kedjans vikt FAS1, kedjans vikt FAS2 och kedjans vikt FAS3.");
+
+    // Kryssrutan Av FAS2 låser topplinans Av och visar Av FAS2 länkat.
+    pole.topAvFromFas2 = true;
+    info.values = poleValues(after[3], &pole, StoredHeights{});
+    CHECK(cell(SheetItem::TopAvFas2).text == "true");
+    CHECK(cell(SheetItem::TopAv).text == "310" && cell(SheetItem::TopAv).linked && !cell(SheetItem::TopAv).enabled);
+
+    // Spänn släcker kedjan, tillsatsvikten, hållaren, samma utslag och Av, men inte geometrin.
+    pole.chain = Chain::Tension;
+    CHECK(cell(SheetItem::Chain).text == "Spänn");
+    for (SheetItem item : {SheetItem::ChainLength1, SheetItem::ChainWeight3, SheetItem::ExtraWeight, SheetItem::HolderLength,
+                           SheetItem::SameSwing, SheetItem::Av1, SheetItem::TopAv, SheetItem::TopAvFas2})
+        CHECK(!cell(item).enabled && !cell(item).linked);
+    CHECK(cell(SheetItem::Phase3X).enabled && cell(SheetItem::PoleType).enabled);
+
+    // Inmatad text för varje slag.
+    CHECK(acceptSheetText(SheetItem::Phase1X, "-13,70") == std::optional<std::string>("-13.70"));
+    CHECK(acceptSheetText(SheetItem::Phase1X, "") == std::optional<std::string>(""));
+    CHECK(!acceptSheetText(SheetItem::Phase1X, "abc"));
+    CHECK(!acceptSheetText(SheetItem::ChainLength1, "-1"));
+    CHECK(acceptSheetText(SheetItem::Av1, "-1,5") == std::optional<std::string>("-1.5"));
+    CHECK(acceptSheetText(SheetItem::PoleType, "  SV2J ") == std::optional<std::string>("SV2J"));
+    CHECK(acceptSheetText(SheetItem::Chain, "spänn") == std::optional<std::string>("Spänn"));
+    CHECK(acceptSheetText(SheetItem::Chain, "Spann") == std::optional<std::string>("Spänn"));
+    CHECK(acceptSheetText(SheetItem::Chain, "") == std::optional<std::string>("Häng"));
+    CHECK(!acceptSheetText(SheetItem::Chain, "Portal"));
+    CHECK(acceptSheetText(SheetItem::SameSwing, "Ja") == std::optional<std::string>("true"));
+    CHECK(acceptSheetText(SheetItem::SameSwing, "x") == std::optional<std::string>("true"));
+    CHECK(acceptSheetText(SheetItem::SameSwing, "") == std::optional<std::string>("false"));
+    CHECK(!acceptSheetText(SheetItem::SameSwing, "kanske"));
+    CHECK(!acceptSheetText(SheetItem::Status, "Ifylld") && !acceptSheetText(SheetItem::GeometryHeading, "1"));
+
+    // Skrivningen i posten: tal, kedja, kryssruta och Av som länkas när talet är det länkade.
+    StoredPole target = filledPole(4);
+    const PoleValues shown = poleValues(after[3], &target, StoredHeights{});
+    CHECK(applySheetValue(target, SheetItem::ChainLength2, "4.085", shown) && target.chainLengthM[1] == "4.085");
+    CHECK(!applySheetValue(target, SheetItem::ChainLength2, "4.085", shown));
+    CHECK(applySheetValue(target, SheetItem::Chain, "Spänn", shown) && target.chain == Chain::Tension);
+    CHECK(applySheetValue(target, SheetItem::SameSwing, "true", shown) && target.sameSwingAsConductor);
+    CHECK(!applySheetValue(target, SheetItem::Av2, "310.0", shown) && target.avM[1].empty());
+    CHECK(applySheetValue(target, SheetItem::Av2, "305", shown) && target.avM[1] == "305");
+    CHECK(!applySheetValue(target, SheetItem::TopAv, "310", shown) && target.topAvM.empty());
+    CHECK(applySheetValue(target, SheetItem::TopAv, "290", shown) && target.topAvM == "290");
+
+    // ownValue: tomt, samma tal som länkat, eget och ett eget värde som skrivs om.
+    CHECK(ownValue("", ShownValue{"310", ValueSource::Linked}).empty());
+    CHECK(ownValue("310.00", ShownValue{"310", ValueSource::Linked}).empty());
+    CHECK(ownValue("25", ShownValue{"25.0", ValueSource::Default}).empty());
+    CHECK(ownValue("311", ShownValue{"310", ValueSource::Linked}) == "311");
+    CHECK(ownValue("310", ShownValue{"310", ValueSource::Manual}) == "310");
+
+    // Kopians text: kryssrutan som Ja eller tom, annars som den visas.
+    const SheetRowDef& check = rows[static_cast<std::size_t>(sheetRowOf(SheetItem::SameSwing))];
+    const SheetRowDef& number = rows[static_cast<std::size_t>(sheetRowOf(SheetItem::Phase1X))];
+    CHECK(sheetCopyText(check, SheetCellView{"true"}) == "Ja" && sheetCopyText(check, SheetCellView{"false"}).empty());
+    CHECK(sheetCopyText(number, SheetCellView{"-13,7"}) == "-13,7");
+}
+
 // Spänn: ingen kedja, ingen Ah, inget Av och ingen brytvinkel i indatat, och inga krav på dem.
 void testPlanSpansTension()
 {
@@ -906,6 +1007,7 @@ int main()
     testPlanSpansIncluded();
     testPlanSpansReady();
     testLinkedValues();
+    testSheet();
     testPlanSpansTension();
     testPlanSpansBlocked();
     testSignature();

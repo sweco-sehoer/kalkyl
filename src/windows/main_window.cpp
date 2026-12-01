@@ -1203,7 +1203,6 @@ void MainWindow::copyBeforeToAfterAsked()
         return;
     }
     updateTitle();
-    clashChainSame_.clear();
     afterGrid_->setRows(reloadPoles(Stage::After));
     if (auto settings = kalkyl::projectdb::autoSettings(*project_, Stage::After))
         autoAfter_ = settings.value();
@@ -2916,10 +2915,9 @@ const gfx::Color kClashGray{128, 128, 128, 255};
 constexpr std::array<const char*, 5> kVoltageKeys = {"72.5", "145", "170", "245", "420"};
 constexpr std::array<double, 5> kVoltageValues = {72.5, 145, 170, 245, 420};
 
-// Kolumnerna i spannlistan och stolplistan som får egen färg.
-constexpr int kClashResultColumn = 6;
-constexpr int kClashNoteColumn = 7;
-constexpr int kClashStatusColumn = 3;
+// Spanntabellens kolumner för resultatet och anmärkningen.
+constexpr int kClashResultColumn = 8;
+constexpr int kClashNoteColumn = 9;
 
 // Tänder eller släcker en widget (enable och disable är de publika vägarna).
 void setOn(glaze::Widget& widget, bool on)
@@ -3106,49 +3104,167 @@ void MainWindow::refreshClash()
         clashCache_ = std::move(kept);
     }
 
-    fillClashLists();
-    fillClashForm();
+    fillClashCommon();
+    fillClashGrid();
     fillClashSpans();
     startClashCalc();
 }
 
-// Fyller stolplistan och väljer stolpen clashSelected_ (annars den första). Utan stolpar döljs
-// formuläret och spannlistan, och infotexten säger varför.
-void MainWindow::fillClashLists()
+// Det som stolptabellen visar för stolpen på plats index i listan: statusen, Av och topplinans Av
+// (poleValues), Ah och brytvinkeln ur Stolptabell efter.
+cc::SheetPoleInfo MainWindow::clashPoleInfo(std::size_t index) const
 {
-    const auto selected = std::find_if(clashList_.begin(), clashList_.end(),
-                                       [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; });
-    if (selected == clashList_.end())
+    cc::SheetPoleInfo info;
+    if (index >= clashList_.size())
+        return info;
+    const cc::ListPole& listed = clashList_[index];
+    info.status = listed.status;
+    const auto& after = afterGrid_->rows();
+    if (listed.row < 0 || static_cast<std::size_t>(listed.row) >= after.size())
+        return info;
+    const auto row = static_cast<std::size_t>(listed.row);
+    const cc::StoredPole pole = storedPoleOf(listed.rowId);
+    info.values = cc::poleValues(after[row], &pole, clashHeights_);
+    info.ahM = kalkyl::poletable::numberValue(after[row], kalkyl::poletable::kAh);
+    const auto angles = kalkyl::automode::breakAngles(after);
+    if (row < angles.size())
+        info.breakAngleGon = angles[row];
+    return info;
+}
+
+// Bygger stolptabellen: en spalt per stolpe och en rad per fält. Cellerna får redigerare efter
+// radens slag (text, rullista eller kryssruta), låses vid Spänn och skrivskyddat, och får länksymbol
+// och tooltip. Rubrikraderna och de låsta raderna är passiva i SheetGrid. Utan stolpar döljs
+// tabellerna, och infotexten säger varför.
+void MainWindow::fillClashGrid()
+{
+    using Kind = cc::SheetKind;
+    const auto& defs = cc::poleSheetRows();
+    const bool ro = readOnly();
+    if (std::none_of(clashList_.begin(), clashList_.end(), [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; }))
         clashSelected_ = clashList_.empty() ? 0 : clashList_.front().rowId;
 
-    std::vector<glaze::ListView::Row> rows;
-    for (const auto& lp : clashList_) {
-        const auto pole = storedPoleOf(lp.rowId);
-        const bool empty = lp.status.state == cc::PoleState::Empty;
-        glaze::ListView::Row row;
-        row.cells = {lp.label, empty ? std::string() : std::string(pole.chain == cc::Chain::Tension ? "Spänn" : "Häng"),
-                     pole.poleType, cc::statusText(lp.status)};
+    // Cellerna per spalt.
+    clashCells_.clear();
+    for (std::size_t i = 0; i < clashList_.size(); ++i) {
+        const cc::StoredPole pole = storedPoleOf(clashList_[i].rowId);
+        const cc::SheetPoleInfo info = clashPoleInfo(i);
+        std::vector<cc::SheetCellView> column;
+        for (const auto& def : defs)
+            column.push_back(cc::sheetCell(def.item, pole, info, clashSettings_.mode));
+        clashCells_.push_back(std::move(column));
+    }
+
+    // Spalterna: radrubriken och en per stolpe med Stolpnr. Den aktuella cellen och rullningen behålls.
+    const int keepRow = smslStolpGrid.currentRow();
+    const int keepColumn = smslStolpGrid.currentColumn();
+    const float scrollX = smslStolpGrid.scrollX();
+    const float scrollY = smslStolpGrid.scrollY();
+    std::vector<glaze::DataGrid::Column> columns;
+    columns.push_back({.text = "", .width = 190});
+    for (const auto& lp : clashList_)
+        columns.push_back({.text = lp.label, .width = 92, .align = glaze::Align::Right, .headerAlign = glaze::Align::Center});
+    const bool reshaped = smslStolpGrid.columnCount() != static_cast<int>(columns.size()) || !clashPoleSheet_;
+    smslStolpGrid.setColumns(std::move(columns));
+
+    std::vector<glaze::DataGrid::Row> rows;
+    for (std::size_t r = 0; r < defs.size(); ++r) {
+        glaze::DataGrid::Row row;
+        row.cells.push_back(defs[r].label);
+        for (const auto& column : clashCells_)
+            row.cells.push_back(column[r].text);
         rows.push_back(std::move(row));
     }
-    smslStolpLista.setRows(std::move(rows));
-    int selectedRow = -1;
-    for (std::size_t i = 0; i < clashList_.size(); ++i) {
-        const auto state = clashList_[i].status.state;
-        const gfx::Color color = state == cc::PoleState::Filled ? kClashGreen
-                                 : state == cc::PoleState::Empty ? kClashGray
-                                                                 : kClashAmber;
-        smslStolpLista.setCellColor(static_cast<int>(i), kClashStatusColumn, std::nullopt, color);
-        if (clashList_[i].rowId == clashSelected_)
-            selectedRow = static_cast<int>(i);
+    smslStolpGrid.setRows(std::move(rows));
+
+    const gfx::Color headingBg{128, 128, 128, 60};
+    smslStolpGrid.setColumnEditor(0, {glaze::DataGrid::Editor::None});
+    for (std::size_t r = 0; r < defs.size(); ++r) {
+        const int row = static_cast<int>(r);
+        const cc::SheetRowDef& def = defs[r];
+        smslStolpGrid.setCellToolTip(row, 0, def.toolTip);
+        if (def.kind == Kind::Heading)
+            smslStolpGrid.setCellColor(row, 0, headingBg, std::nullopt);
+        for (std::size_t c = 0; c < clashCells_.size(); ++c) {
+            const int column = static_cast<int>(c) + 1;
+            const cc::SheetCellView& view = clashCells_[c][r];
+            glaze::DataGrid::EditorSpec spec;
+            switch (def.kind) {
+            case Kind::Heading:
+            case Kind::Info:
+                spec.editor = glaze::DataGrid::Editor::None;
+                break;
+            case Kind::Text:
+            case Kind::Number:
+                spec.editor = glaze::DataGrid::Editor::Text;
+                break;
+            case Kind::Choice:
+                spec.editor = glaze::DataGrid::Editor::Choice;
+                spec.choices = {cc::kSheetSuspension, cc::kSheetTension};
+                break;
+            case Kind::Check:
+                spec.editor = glaze::DataGrid::Editor::Check;
+                break;
+            }
+            spec.readOnly = ro && spec.editor != glaze::DataGrid::Editor::None;
+            smslStolpGrid.setCellEditor(row, column, spec);
+            smslStolpGrid.setCellEnabled(row, column, view.enabled || def.kind == Kind::Info);
+            smslStolpGrid.setCellToolTip(row, column, view.toolTip);
+            smslStolpGrid.setCellImage(row, column, view.linked ? glaze::stockIcon(glaze::StockIcon::Sync) : glaze::ImageSource{});
+            if (def.kind == Kind::Heading) {
+                smslStolpGrid.setCellColor(row, column, headingBg, std::nullopt);
+            } else if (def.item == cc::SheetItem::Status) {
+                const auto state = clashList_[c].status.state;
+                smslStolpGrid.setCellColor(row, column, std::nullopt,
+                                           state == cc::PoleState::Filled  ? kClashGreen
+                                           : state == cc::PoleState::Empty ? kClashGray
+                                                                           : kClashAmber);
+            }
+        }
     }
-    if (selectedRow >= 0) {
-        smslStolpLista.setSelectedIndex(selectedRow);
-        const auto& status = clashList_[static_cast<std::size_t>(selectedRow)].status;
-        smslStolpLista.setToolTip(status.state == cc::PoleState::Incomplete ? joinTexts(status.missing, kNl)
-                                                                              : std::string());
-    } else {
-        smslStolpLista.setToolTip("");
+
+    // SheetGrid görs om när antalet spalter ändras; rubrikraderna och de låsta raderna är passiva.
+    if (reshaped) {
+        if (!clashPoleHost_)
+            clashPoleHost_ = std::make_unique<ClashSheetHost>(*this, true);
+        kalkyl::sheetgrid::SheetShape shape;
+        shape.rowCount = static_cast<int>(defs.size());
+        shape.columnCount = static_cast<int>(clashCells_.size()) + 1;
+        shape.firstColumn = 1;
+        shape.headerTakesRow = false;
+        shape.skipRow = [](int row) {
+            const auto& d = cc::poleSheetRows();
+            const Kind kind = d[static_cast<std::size_t>(row)].kind;
+            return kind == Kind::Heading || kind == Kind::Info;
+        };
+        shape.isInput = [this](int row, int column) {
+            const auto c = static_cast<std::size_t>(column - 1);
+            return column >= 1 && c < clashCells_.size() && clashCells_[c][static_cast<std::size_t>(row)].enabled;
+        };
+        shape.accept = [](int row, int, const std::string& field) {
+            return cc::acceptSheetText(cc::poleSheetRows()[static_cast<std::size_t>(row)].item, field);
+        };
+        shape.columnName = [this](int column) {
+            const auto c = static_cast<std::size_t>(column - 1);
+            return column >= 1 && c < clashList_.size() ? clashList_[c].label : std::string();
+        };
+        clashPoleSheet_ = std::make_unique<kalkyl::sheetgrid::SheetGrid>(smslStolpGrid, std::move(shape), *clashPoleHost_);
     }
+    clashPoleSheet_->setReadOnly(ro);
+    clashPoleSheet_->paintAll();
+
+    // Den aktuella cellen följer stolpen clashSelected_ när spalterna ändrats, annars står den kvar.
+    int column = keepColumn;
+    for (std::size_t c = 0; c < clashList_.size(); ++c)
+        if (reshaped && clashList_[c].rowId == clashSelected_)
+            column = static_cast<int>(c) + 1;
+    const int columnCount = static_cast<int>(clashCells_.size()) + 1;
+    if (!clashCells_.empty()) {
+        const int row = std::clamp(keepRow < 0 ? cc::sheetRowOf(cc::SheetItem::PoleType) : keepRow, 0,
+                                   static_cast<int>(defs.size()) - 1);
+        smslStolpGrid.setCurrentCell(row, std::clamp(column, 1, columnCount - 1));
+    }
+    smslStolpGrid.setScroll(scrollX, scrollY);
 
     const bool any = !clashList_.empty();
     smslInfo.setText(any ? "Avstånd fas–fas och fas–topp per spann enligt Sammanslagning.xlsm (SS-EN 50341-2-18, 5.8/SE.3). "
@@ -3156,18 +3272,35 @@ void MainWindow::fillClashLists()
                            "Geometrin anges i meter relativt FAS2:s kedjeinfästning, X åt höger i tabellens riktning och Z uppåt."
                          : "Inga stolpar i Stolptabell efter är ändrade. Sammanslagningen räknar spannen kring de ändrade stolparna.");
     if (any) {
-        smslFormPanel.show();
+        smslStolpPanel.show();
         smslSpannPanel.show();
     } else {
-        smslFormPanel.hide();
+        smslStolpPanel.hide();
         smslSpannPanel.hide();
     }
+    updateClashSelection();
 }
 
-// Fyller de gemensamma fälten och formuläret för den valda stolpen ur det sparade. Spänn låser
-// kedjans fält och tillsatsvikten, "Samma för alla faser" låser FAS2 och FAS3, och skrivskyddat
-// låser alla fält och släcker rullistorna, radioknapparna och kryssrutorna.
-void MainWindow::fillClashForm()
+// Ritningen visar stolpen i stolptabellens aktuella spalt, och rubriken säger vilken.
+void MainWindow::updateClashSelection()
+{
+    const int column = smslStolpGrid.currentColumn();
+    if (column >= 1 && static_cast<std::size_t>(column - 1) < clashList_.size())
+        clashSelected_ = clashList_[static_cast<std::size_t>(column - 1)].rowId;
+    const auto it = std::find_if(clashList_.begin(), clashList_.end(),
+                                 [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; });
+    if (it == clashList_.end()) {
+        smslGeoView.setGeometry({});
+        smslGeoView.setToolTip("Geometrin för stolpen i den aktuella spalten.");
+        return;
+    }
+    smslGeoView.setGeometry(poleGeometryOf(storedPoleOf(clashSelected_), clashLines_.bundle, clashSettings_));
+    smslGeoView.setToolTip("Stolpe " + it->label + " i skala, sedd i Stolptabell efters riktning. FAS2 är origo.");
+}
+
+// Fyller de gemensamma fälten ur det sparade: spänningsnivån och kraven, faskonfigurationen med
+// avstånden, läget och linorna ur Dokumentation. Skrivskyddat släcker rullistan och lägesknapparna.
+void MainWindow::fillClashCommon()
 {
     clashFilling_ = true;
     const bool ro = readOnly();
@@ -3234,209 +3367,161 @@ void MainWindow::fillClashForm()
         linesText += kNl + "Saknas i Dokumentation: " + joinTexts(clashLines_.missing, " ");
     smslLinorLbl.setText(linesText);
 
-    // Stolpformuläret.
-    const auto it = std::find_if(clashList_.begin(), clashList_.end(),
-                                 [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; });
-    if (it == clashList_.end()) {
-        smslStolpGrp.setText("Stolpe");
-        smslGeoView.setGeometry({});
-        clashFilling_ = false;
-        return;
-    }
-    const cc::ListPole& listed = *it;
-    const cc::StoredPole pole = storedPoleOf(clashSelected_);
-    const bool tension = pole.chain == cc::Chain::Tension;
-    smslStolpGrp.setText("Stolpe " + listed.label);
-
-    show(smslF1X, pole.phase1X);
-    show(smslF1Z, pole.phase1Z);
-    show(smslF3X, pole.phase3X);
-    show(smslF3Z, pole.phase3Z);
-    show(smslT1X, pole.top1X);
-    show(smslT1Z, pole.top1Z);
-    show(smslT2X, pole.top2X);
-    show(smslT2Z, pole.top2Z);
-    smslTyp.setText(pole.poleType);
-    (tension ? smslSpannRadio : smslHangRadio).setChecked(true);
-    show(smslTillsats, pole.extraWeightKg);
-    for (glaze::TextInput* input : {&smslF1X, &smslF1Z, &smslF3X, &smslF3Z, &smslT1X, &smslT1Z, &smslT2X, &smslT2Z,
-                                    &smslTyp})
-        input->setReadOnly(ro);
-    fillClashLinks(listed, tension);
-
-    // Kedjan per fas: lika värden visas med Samma för alla faser ikryssad, om inte användaren avkryssat den.
-    const bool equal = pole.chainLengthM[0] == pole.chainLengthM[1] && pole.chainLengthM[0] == pole.chainLengthM[2] &&
-                       pole.chainWeightKg[0] == pole.chainWeightKg[1] && pole.chainWeightKg[0] == pole.chainWeightKg[2];
-    bool same = equal;
-    if (equal) {
-        const auto choice = clashChainSame_.find(clashSelected_);
-        if (choice != clashChainSame_.end() && !choice->second)
-            same = false;
-    }
-    smslKedjaSammaChk.setChecked(same);
-    const std::array<glaze::TextInput*, 3> lengths = {&smslKL1, &smslKL2, &smslKL3};
-    const std::array<glaze::TextInput*, 3> weights = {&smslKV1, &smslKV2, &smslKV3};
-    for (std::size_t i = 0; i < 3; ++i) {
-        const std::size_t source = same ? 0 : i;
-        show(*lengths[i], pole.chainLengthM[source]);
-        show(*weights[i], pole.chainWeightKg[source]);
-        const bool locked = tension || (same && i > 0);
-        lengths[i]->setReadOnly(ro || locked);
-        weights[i]->setReadOnly(ro || locked);
-        lengths[i]->setToolTip(tension ? "Spännkedja: linan fäster i kedjeinfästningen. Kedjans längd och vikt, Ah, Av och brytvinkeln används inte."
-                                       : "Isolatorkedjans längd i meter.");
-        weights[i]->setToolTip(tension ? "Spännkedja: linan fäster i kedjeinfästningen. Kedjans längd och vikt, Ah, Av och brytvinkeln används inte."
-                                       : "Isolatorkedjans vikt i kg.");
-    }
-    smslTillsats.setReadOnly(ro || tension);
-    smslTillsats.setToolTip(tension ? "Spännkedja: linan fäster i kedjeinfästningen. Kedjans längd och vikt, Ah, Av och brytvinkeln används inte."
-                                    : "Tillsatsvikten i kg, bara faserna. Tom betyder 0.");
-
-    // Topplinehållaren och samma utslag gäller hängstolpen och låses vid Spänn.
-    show(smslHallareLangd, pole.topHolderLengthM);
-    show(smslHallareVikt, pole.topHolderWeightKg);
-    smslSammaUtslagChk.setChecked(pole.sameSwingAsConductor);
-    const char* tensionTip = "Spännkedja: topplinan fäster i infästningen. Topplinehållaren och kedjans utslag används inte.";
-    smslHallareLangd.setReadOnly(ro || tension);
-    smslHallareVikt.setReadOnly(ro || tension);
-    smslHallareLangd.setToolTip(tension ? tensionTip : "Topplinehållarens längd i meter. Krävs för en hängstolpe med topplina.");
-    smslHallareVikt.setToolTip(tension ? tensionTip : "Topplinehållarens vikt i kg. Krävs för en hängstolpe med topplina.");
-    setOn(smslSammaUtslagChk, !ro && !tension);
-    smslGeoView.setGeometry(poleGeometryOf(pole, clashLines_.bundle, clashSettings_));
-    setOn(smslKedjaSammaChk, !ro && !tension);
-    setOn(smslHangRadio, !ro);
-    setOn(smslSpannRadio, !ro);
-    setOn(smslSvkDrop, !ro);
-
-    // SvK-rullistan är ett kommando: valet skrivs och rullistan töms.
-    if (smslSvkDrop.items().empty()) {
-        std::vector<std::string> names;
-        for (const auto& g : cc::svkGeometries())
-            names.emplace_back(g.name);
-        smslSvkDrop.setItems(std::move(names));
-    }
-    smslSvkDrop.setSelectedIndex(-1);
-
-    // Det som kommer ur Stolptabell efter, så som tabellen visar det.
-    const auto& after = afterGrid_->rows();
-    const auto angles = kalkyl::automode::breakAngles(after);
-    std::string fromTable = "Ur Stolptabell efter: ";
-    if (listed.row >= 0 && static_cast<std::size_t>(listed.row) < after.size()) {
-        const auto& row = after[static_cast<std::size_t>(listed.row)];
-        const auto cell = [](const std::string& value) { return value.empty() ? std::string("–") : showNumber(value); };
-        const auto angle = static_cast<std::size_t>(listed.row) < angles.size() ? angles[static_cast<std::size_t>(listed.row)]
-                                                                                 : std::optional<double>();
-        fromTable += "N " + cell(row.north) + " · E " + cell(row.east) + " · Z FAS2 " + cell(row.zFas2) + " · Ah " +
-                     cell(row.ah) + " · Brytvinkel " + (angle ? meters(*angle, 2) + " gon" : std::string("–"));
-    } else {
-        fromTable += "–";
-    }
-    smslEfterLbl.setText(fromTable);
     clashFilling_ = false;
 }
 
-// Fyller spannlistan ur clashPlan_ och clashCache_: ett svar visas bara när spannets nuvarande
-// signatur finns i tabellen. Det valda spannet behålls, och statusraden och knapparna följer.
+// Fyller spanntabellen ur clashPlan_ och clashCache_: ett svar visas bara när spannets nuvarande
+// signatur finns i tabellen. Linhöjderna visas länkade (⟳), egna eller som förval. Samma antal rader
+// skrivs rad för rad, och en rad som redigeras får bara sina andra celler, så att det man skriver
+// står kvar. Den aktuella raden behålls, och statusraden och knapparna följer.
 void MainWindow::fillClashSpans()
 {
-    std::optional<std::pair<std::int64_t, std::int64_t>> previous;
-    const int selected = smslSpannLista.selectedIndex();
-    if (selected >= 0 && static_cast<std::size_t>(selected) < clashPlan_.size()) {
-        const auto& p = clashPlan_[static_cast<std::size_t>(selected)];
-        previous = std::make_pair(p.rowId1, p.rowId2);
-    }
+    namespace lh = kalkyl::lineheight;
+    const std::size_t n = clashPlan_.size();
+    std::vector<std::vector<std::string>> table(n);
+    std::vector<std::string> tips(n);
+    clashSpanHeights_.assign(n, {});
+    clashSpanFill_.assign(n, std::nullopt);
+    const auto fill = [](gfx::Color c) { return gfx::Color{c.r, c.g, c.b, 70}; };
 
-    struct Look {
-        gfx::Color color;
-        bool hasColor = false;
-    };
-    std::vector<glaze::ListView::Row> rows;
-    std::vector<Look> looks;
-    for (const auto& span : clashPlan_) {
-        std::vector<std::string> cells(8);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& span = clashPlan_[i];
+        std::vector<std::string>& cells = table[i];
+        cells.assign(10, std::string());
         cells[0] = span.label;
-        Look look;
+        const cc::SpanValues heights = cc::spanValues(lh::spanKey(span.rowId1, span.rowId2), clashSpans_, clashHeights_);
+        clashSpanHeights_[i] = heights;
+        cells[1] = showNumber(heights.phaseHeight.text);
+        cells[2] = showNumber(heights.topHeight.text);
+        std::string tip = joinTexts(span.reasons, kNl);
         if (span.state == cc::SpanState::NotIncluded) {
             cells[kClashResultColumn] = span.reasons.empty() ? std::string("Inte med") : span.reasons.front();
-            look = {kClashGray, true};
+            clashSpanFill_[i] = fill(kClashGray);
         } else if (span.state == cc::SpanState::Blocked) {
             cells[kClashResultColumn] = "Kan inte räknas: " + (span.reasons.empty() ? std::string() : span.reasons.front());
-            look = {kClashAmber, true};
+            clashSpanFill_[i] = fill(kClashAmber);
         } else {
             const auto it = clashCache_.find(span.signature);
             if (it == clashCache_.end()) {
                 cells[kClashResultColumn] = clashRunning_ && clashTabShown() ? "Räknar…" : "Inte beräknat";
-                look = {kClashGray, true};
+                clashSpanFill_[i] = fill(kClashGray);
             } else if (it->second.result) {
                 const auto& r = *it->second.result;
-                cells[1] = meters(r.spanLengthM);
-                cells[2] = meters(r.phasePhase.distanceM);
-                cells[3] = meters(r.requiredPhasePhaseM);
-                cells[4] = r.phaseTop ? meters(r.phaseTop->distanceM) : std::string("–");
-                cells[5] = r.phaseTop ? meters(r.requiredPhaseTopM) : std::string("–");
+                cells[3] = meters(r.spanLengthM);
+                cells[4] = meters(r.phasePhase.distanceM);
+                cells[5] = meters(r.requiredPhasePhaseM);
+                cells[6] = r.phaseTop ? meters(r.phaseTop->distanceM) : std::string("–");
+                cells[7] = r.phaseTop ? meters(r.requiredPhaseTopM) : std::string("–");
                 cells[kClashResultColumn] = r.ok ? "Godkänd" : "Inte godkänd";
-                look = {r.ok ? kClashGreen : kClashRed, true};
+                clashSpanFill_[i] = fill(r.ok ? kClashGreen : kClashRed);
+                tip = std::string("Läge ") + (clashSettings_.mode == kalkyl::linecalc::CalcMode::Excel ? "Excel" : "Ny") + kNl +
+                      closestText("Fas–fas", r.phasePhase);
+                if (r.phaseTop)
+                    tip += kNl + closestText("Fas–topp", *r.phaseTop);
             } else {
                 const std::string why = it->second.issues.empty() ? std::string("Det minsta avståndet gick inte att bestämma.")
                                                                   : it->second.issues.front().message;
                 cells[kClashResultColumn] = "Kan inte räknas: " + why;
-                look = {kClashAmber, true};
+                clashSpanFill_[i] = fill(kClashAmber);
+                tip = why;
             }
             cells[kClashNoteColumn] = joinTexts(span.shortNotes, ", ");
+            if (!span.notes.empty())
+                tip += (tip.empty() ? "" : kNl) + joinTexts(span.notes, kNl);
         }
-        glaze::ListView::Row row;
-        row.cells = std::move(cells);
-        rows.push_back(std::move(row));
-        looks.push_back(look);
+        tips[i] = tip;
     }
-    smslSpannLista.setRows(std::move(rows));
-    for (std::size_t i = 0; i < looks.size(); ++i)
-        if (looks[i].hasColor)
-            smslSpannLista.setCellColor(static_cast<int>(i), kClashResultColumn, std::nullopt, looks[i].color);
 
-    if (previous) {
-        for (std::size_t i = 0; i < clashPlan_.size(); ++i)
-            if (clashPlan_[i].rowId1 == previous->first && clashPlan_[i].rowId2 == previous->second)
-                smslSpannLista.setSelectedIndex(static_cast<int>(i));
+    // Raderna: alla på en gång när antalet ändrats, annars rad för rad.
+    const int keepRow = smslSpannGrid.currentRow();
+    const int keepColumn = smslSpannGrid.currentColumn();
+    const bool sameCount = smslSpannGrid.rowCount() == static_cast<int>(n);
+    const int editRow = smslSpannGrid.isEditing() ? smslSpannGrid.editRow() : -1;
+    const int editColumn = smslSpannGrid.isEditing() ? smslSpannGrid.editColumn() : -1;
+    if (!sameCount) {
+        std::vector<glaze::DataGrid::Row> rows;
+        for (auto& cells : table) {
+            glaze::DataGrid::Row row;
+            row.cells = std::move(cells);
+            rows.push_back(std::move(row));
+        }
+        smslSpannGrid.setRows(std::move(rows));
+    } else {
+        for (std::size_t i = 0; i < n; ++i) {
+            const int row = static_cast<int>(i);
+            if (row != editRow) {
+                smslSpannGrid.setRow(row, table[i]);
+                continue;
+            }
+            for (int c = 0; c < 10; ++c)
+                if (c != editColumn)
+                    smslSpannGrid.setCell(row, c, table[i][static_cast<std::size_t>(c)]);
+        }
     }
+
+    // Länksymbolen och tooltipen per cell.
+    const auto heightTip = [](const cc::ShownValue& v, const std::string& part) -> std::string {
+        switch (v.source) {
+        case cc::ValueSource::Linked: return "Länkat ur fliken Linhöjder (" + part + "). Skriv ett eget värde för sammanslagningen.";
+        case cc::ValueSource::Manual: return "Eget värde för sammanslagningen. Töm cellen för att länka igen.";
+        default: return "Saknas i fliken Linhöjder. Förvalet 25,0 m används.";
+        }
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        const int row = static_cast<int>(i);
+        const cc::SpanValues& h = clashSpanHeights_[i];
+        const auto icon = [](const cc::ShownValue& v) {
+            return v.source == cc::ValueSource::Linked ? glaze::stockIcon(glaze::StockIcon::Sync) : glaze::ImageSource{};
+        };
+        smslSpannGrid.setCellImage(row, 1, icon(h.phaseHeight));
+        smslSpannGrid.setCellImage(row, 2, icon(h.topHeight));
+        smslSpannGrid.setCellToolTip(row, 1, heightTip(h.phaseHeight, "linhöjd faslina för beräkning av sammanslagning"));
+        smslSpannGrid.setCellToolTip(row, 2, heightTip(h.topHeight, "topplinan"));
+        for (int c : {0, 3, 4, 5, 6, 7, kClashResultColumn, kClashNoteColumn})
+            smslSpannGrid.setCellToolTip(row, c, tips[i]);
+    }
+
+    // SheetGrid görs en gång; linhöjderna är inmatning, resten kopieras.
+    if (!clashSpanSheet_) {
+        clashSpanHost_ = std::make_unique<ClashSheetHost>(*this, false);
+        const bool ro = readOnly();
+        smslSpannGrid.setColumnEditor(1, {.editor = glaze::DataGrid::Editor::Text, .readOnly = ro});
+        smslSpannGrid.setColumnEditor(2, {.editor = glaze::DataGrid::Editor::Text, .readOnly = ro});
+        kalkyl::sheetgrid::SheetShape shape;
+        shape.rowCount = static_cast<int>(n);
+        shape.columnCount = 10;
+        shape.firstColumn = 0;
+        shape.headerTakesRow = false;
+        shape.isInput = [ro](int, int column) { return !ro && (column == 1 || column == 2); };
+        shape.accept = [](int, int, const std::string& field) { return cc::acceptValue(cc::Field::LineHeight, field); };
+        shape.columnName = [this](int column) {
+            return column >= 0 && column < smslSpannGrid.columnCount()
+                       ? smslSpannGrid.columns()[static_cast<std::size_t>(column)].text.str()
+                       : std::string();
+        };
+        clashSpanSheet_ = std::make_unique<kalkyl::sheetgrid::SheetGrid>(smslSpannGrid, std::move(shape), *clashSpanHost_);
+        clashSpanSheet_->setReadOnly(ro);
+    } else if (!sameCount) {
+        clashSpanSheet_->rowsChanged();
+    }
+    clashSpanSheet_->paintAll();
+    if (!sameCount && n > 0)
+        smslSpannGrid.setCurrentCell(std::clamp(keepRow, 0, static_cast<int>(n) - 1), std::clamp(keepColumn, 0, 9));
+
     updateClashStatus();
     updateClashSpanTip();
 }
 
-// Tooltipen på spannlistan för det valda spannet: orsakerna, hela anmärkningarna, läget och minsta
-// avstånden med lastfall. Visa spannet… tänds när spannet har ett svar.
+// Visa spannet… tänds när spannet på den aktuella raden har ett svar.
 void MainWindow::updateClashSpanTip()
 {
-    const int selected = smslSpannLista.selectedIndex();
+    const int row = smslSpannGrid.currentRow();
     bool canShow = false;
-    std::string tip;
-    if (selected >= 0 && static_cast<std::size_t>(selected) < clashPlan_.size()) {
-        const auto& span = clashPlan_[static_cast<std::size_t>(selected)];
-        tip = joinTexts(span.reasons, kNl);
-        if (span.state == cc::SpanState::Ready) {
-            const auto it = clashCache_.find(span.signature);
-            if (it != clashCache_.end()) {
-                canShow = it->second.result.has_value();
-                if (it->second.result) {
-                    const auto& r = *it->second.result;
-                    tip = std::string("Läge ") +
-                          (clashSettings_.mode == kalkyl::linecalc::CalcMode::Excel ? "Excel" : "Ny") + kNl +
-                          closestText("Fas–fas", r.phasePhase);
-                    if (r.phaseTop)
-                        tip += kNl + closestText("Fas–topp", *r.phaseTop);
-                } else {
-                    tip.clear();
-                    for (const auto& issue : it->second.issues)
-                        tip += (tip.empty() ? "" : kNl) + issue.message;
-                    if (tip.empty())
-                        tip = "Det minsta avståndet gick inte att bestämma.";
-                }
-            }
-            if (!span.notes.empty())
-                tip += (tip.empty() ? "" : kNl) + joinTexts(span.notes, kNl);
-        }
+    if (row >= 0 && static_cast<std::size_t>(row) < clashPlan_.size()) {
+        const auto& span = clashPlan_[static_cast<std::size_t>(row)];
+        const auto it = clashCache_.find(span.signature);
+        canShow = span.state == cc::SpanState::Ready && it != clashCache_.end() && it->second.result.has_value();
     }
-    smslSpannLista.setToolTip(tip);
     if (canShow)
         smslVisaBtn.enable();
     else
@@ -3616,364 +3701,76 @@ void MainWindow::smslGemCommitted(glaze::Widget* sender, glaze::ChangeArgs&)
     });
 }
 
-// Hängkedjan har samma utslag som linan (raklinjestolpe): sparas för den valda stolpen.
-void MainWindow::smslSammaUtslagChkChanged(glaze::Widget*, glaze::ChangeArgs&)
+// En cell i stolptabellen sparades av tabellens redigerare: texten går som en ändring genom
+// applyClashPoleEdits, som i en inklistring.
+void MainWindow::smslStolpGridCommitted(glaze::Widget*, glaze::CellChangeArgs& e)
 {
-    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+    if (clashFilling_ || readOnly() || e.row < 0 || e.column < 1)
         return;
-    const bool on = smslSammaUtslagChk.isChecked();
-    editClashPole([on](cc::StoredPole& p) { p.sameSwingAsConductor = on; });
+    applyClashPoleEdits({{e.row, e.column, smslStolpGrid.cell(e.row, e.column)}});
 }
 
-// Valet i stolplistan: väntande ändringar i formuläret sparas först (för den gamla stolpen), och
-// formuläret visar sedan den valda stolpen.
-void MainWindow::smslStolpListaChanged(glaze::Widget*, glaze::ChangeArgs&)
+// Tangenterna i stolptabellen: Excel-beteendet, och ritningen följer den aktuella spalten.
+void MainWindow::smslStolpGridKeyDown(glaze::Widget*, glaze::KeyArgs& e)
 {
-    const int index = smslStolpLista.selectedIndex();
-    if (index < 0 || static_cast<std::size_t>(index) >= clashList_.size())
-        return;
-    const std::int64_t id = clashList_[static_cast<std::size_t>(index)].rowId;
-    commitEdits();
-    clashSelected_ = id;
-    fillClashLists();
-    fillClashForm();
+    if (clashPoleSheet_)
+        clashPoleSheet_->keyDown(e);
+    updateClashSelection();
 }
 
-// En ändring i stolpformuläret: geometrin, stolptypen, tillsatsvikten eller kedjan. Texten
-// kontrolleras med acceptValue och posten sparas med setClashPole. Med Samma för alla faser skriver
-// ett värde för FAS1 alla tre faserna.
-void MainWindow::smslFaltCommitted(glaze::Widget* sender, glaze::ChangeArgs&)
+// Musen i stolptabellen: markeringen, och ritningen följer den aktuella spalten.
+void MainWindow::smslStolpGridMouseUp(glaze::Widget*, glaze::MouseArgs& e)
 {
-    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
-        return;
-    const auto* input = static_cast<const glaze::TextInput*>(sender);
-
-    struct Slot {
-        const glaze::TextInput* input;
-        cc::Field field;
-        std::function<std::string&(cc::StoredPole&)> value;
-    };
-    const auto slot = [](const glaze::TextInput* in, cc::Field field, std::function<std::string&(cc::StoredPole&)> value) {
-        return Slot{in, field, std::move(value)};
-    };
-    const std::vector<Slot> slots = {
-        slot(&smslF1X, cc::Field::PhaseX, [](cc::StoredPole& p) -> std::string& { return p.phase1X; }),
-        slot(&smslF1Z, cc::Field::PhaseZ, [](cc::StoredPole& p) -> std::string& { return p.phase1Z; }),
-        slot(&smslF3X, cc::Field::PhaseX, [](cc::StoredPole& p) -> std::string& { return p.phase3X; }),
-        slot(&smslF3Z, cc::Field::PhaseZ, [](cc::StoredPole& p) -> std::string& { return p.phase3Z; }),
-        slot(&smslT1X, cc::Field::TopX, [](cc::StoredPole& p) -> std::string& { return p.top1X; }),
-        slot(&smslT1Z, cc::Field::TopZ, [](cc::StoredPole& p) -> std::string& { return p.top1Z; }),
-        slot(&smslT2X, cc::Field::TopX, [](cc::StoredPole& p) -> std::string& { return p.top2X; }),
-        slot(&smslT2Z, cc::Field::TopZ, [](cc::StoredPole& p) -> std::string& { return p.top2Z; }),
-        slot(&smslTillsats, cc::Field::ExtraWeight, [](cc::StoredPole& p) -> std::string& { return p.extraWeightKg; }),
-        slot(&smslHallareLangd, cc::Field::HolderLength, [](cc::StoredPole& p) -> std::string& { return p.topHolderLengthM; }),
-        slot(&smslHallareVikt, cc::Field::HolderWeight, [](cc::StoredPole& p) -> std::string& { return p.topHolderWeightKg; }),
-        slot(&smslKL1, cc::Field::ChainLength, [](cc::StoredPole& p) -> std::string& { return p.chainLengthM[0]; }),
-        slot(&smslKL2, cc::Field::ChainLength, [](cc::StoredPole& p) -> std::string& { return p.chainLengthM[1]; }),
-        slot(&smslKL3, cc::Field::ChainLength, [](cc::StoredPole& p) -> std::string& { return p.chainLengthM[2]; }),
-        slot(&smslKV1, cc::Field::ChainWeight, [](cc::StoredPole& p) -> std::string& { return p.chainWeightKg[0]; }),
-        slot(&smslKV2, cc::Field::ChainWeight, [](cc::StoredPole& p) -> std::string& { return p.chainWeightKg[1]; }),
-        slot(&smslKV3, cc::Field::ChainWeight, [](cc::StoredPole& p) -> std::string& { return p.chainWeightKg[2]; }),
-    };
-
-    // Stolptypen är fri text.
-    if (input == &smslTyp) {
-        std::string type = smslTyp.text();
-        const auto first = type.find_first_not_of(" ");
-        const auto last = type.find_last_not_of(" ");
-        type = first == std::string::npos ? std::string() : type.substr(first, last - first + 1);
-        editClashPole([type](cc::StoredPole& p) { p.poleType = type; });
-        return;
-    }
-
-    const auto found = std::find_if(slots.begin(), slots.end(), [&](const Slot& s) { return s.input == input; });
-    if (found == slots.end())
-        return;
-    const auto value = cc::acceptValue(found->field, input->text());
-    if (!value) {
-        const bool chain = found->field == cc::Field::ChainLength || found->field == cc::Field::ChainWeight;
-        const bool negative = chain && cc::acceptValue(cc::Field::PhaseX, input->text()).has_value();
-        setPoleStatus(negative ? "Kedjans längd och vikt kan inte vara negativa." : "Talet är ogiltigt och sparades inte.");
-        refreshClash();
-        return;
-    }
-
-    // Samma för alla faser: FAS1:s fält skriver alla tre.
-    const bool all = smslKedjaSammaChk.isChecked() && (input == &smslKL1 || input == &smslKV1);
-    const bool lengthRow = input == &smslKL1;
-    const std::string text = *value;
-    editClashPole([&](cc::StoredPole& p) {
-        found->value(p) = text;
-        if (all)
-            for (std::size_t i = 1; i < 3; ++i)
-                (lengthRow ? p.chainLengthM[i] : p.chainWeightKg[i]) = text;
-    });
+    if (clashPoleSheet_)
+        clashPoleSheet_->mouseUp(e);
+    updateClashSelection();
 }
 
-// Gruppen Linhöjder och Av: spannen bakåt och framåt till grannarna i listan, Av per fas och
-// topplinans Av. Ett länkat värde visas med länksymbolen, ett eget utan, och ett förval som
-// platshållare. Spänn använder inte Av, så de fälten släcks.
-void MainWindow::fillClashLinks(const cc::ListPole& listed, bool tension)
+// Snabbmenyn i stolptabellen: kopiera, klistra in, töm och Hämta geometri (SvK).
+void MainWindow::smslStolpGridContextMenu(glaze::Widget*, glaze::ContextMenuArgs& e)
 {
-    namespace lh = kalkyl::lineheight;
-    const bool ro = readOnly();
-    const bool excel = clashSettings_.mode == kalkyl::linecalc::CalcMode::Excel;
-
-    // Ett fält med värdet, länksymbolen, platshållaren och tooltipen efter källan.
-    const auto put = [&](glaze::TextInput& input, glaze::Picture& icon, const cc::ShownValue& v, bool on,
-                         const std::string& linkedTip, const std::string& defaultTip, const std::string& extraTip) {
-        const bool shown = v.source == cc::ValueSource::Linked || v.source == cc::ValueSource::Manual ||
-                           v.source == cc::ValueSource::Fas2;
-        input.setText(on && shown ? showNumber(v.text) : std::string());
-        input.setPlaceholder(on && v.source == cc::ValueSource::Default ? showNumber(v.text) : std::string("–"));
-        const bool linked = on && (v.source == cc::ValueSource::Linked || v.source == cc::ValueSource::Fas2);
-        if (linked)
-            icon.show();
-        else
-            icon.hide();
-        std::string tip;
-        switch (v.source) {
-        case cc::ValueSource::Linked: tip = linkedTip + " Skriv ett eget värde för sammanslagningen."; break;
-        case cc::ValueSource::Manual: tip = "Eget värde för sammanslagningen. Töm fältet för att länka igen."; break;
-        case cc::ValueSource::Fas2: tip = "Stolpens Av FAS2 (kryssrutan Av FAS2)."; break;
-        case cc::ValueSource::Default: tip = defaultTip; break;
-        case cc::ValueSource::Missing: tip = "Saknas. Skriv ett värde."; break;
-        }
-        if (!extraTip.empty())
-            tip += " " + extraTip;
-        input.setToolTip(tip);
-        icon.setToolTip(linkedTip);
-        input.setReadOnly(ro || !on);
-        setOn(input, on);
-    };
-
-    // Spannen till grannarna i listan.
-    const auto at = std::find_if(clashList_.begin(), clashList_.end(),
-                                 [&](const cc::ListPole& lp) { return lp.rowId == listed.rowId; });
-    const std::size_t index = static_cast<std::size_t>(at - clashList_.begin());
-    struct SpanRow {
-        glaze::Label* label;
-        glaze::Picture* phaseIcon;
-        glaze::TextInput* phase;
-        glaze::Picture* topIcon;
-        glaze::TextInput* top;
-    };
-    const std::array<SpanRow, 2> rows = {SpanRow{&smslLhS1Lbl, &smslLhS1FasIkon, &smslLhS1Fas, &smslLhS1ToppIkon, &smslLhS1Topp},
-                                         SpanRow{&smslLhS2Lbl, &smslLhS2FasIkon, &smslLhS2Fas, &smslLhS2ToppIkon, &smslLhS2Topp}};
-    for (std::size_t k = 0; k < 2; ++k) {
-        const bool back = k == 0;
-        const bool exists = at != clashList_.end() && (back ? index > 0 : index + 1 < clashList_.size());
-        clashFormSpans_[k] = {};
-        cc::SpanValues values;
-        std::string label = back ? "Inget spann bakåt" : "Inget spann framåt";
-        if (exists) {
-            const cc::ListPole& other = clashList_[back ? index - 1 : index + 1];
-            clashFormSpans_[k] = lh::spanKey(other.rowId, listed.rowId);
-            values = cc::spanValues(clashFormSpans_[k], clashSpans_, clashHeights_);
-            label = back ? other.label + "–" + listed.label : listed.label + "–" + other.label;
-        }
-        rows[k].label->setText(label);
-        const std::string defaultTip = "Saknas i fliken Linhöjder. Förvalet 25,0 m används.";
-        put(*rows[k].phase, *rows[k].phaseIcon, values.phaseHeight, exists,
-            "Länkat ur fliken Linhöjder (linhöjd faslina för beräkning av sammanslagning).", defaultTip, "");
-        put(*rows[k].top, *rows[k].topIcon, values.topHeight, exists, "Länkat ur fliken Linhöjder (topplinan).",
-            defaultTip, "");
-    }
-
-    // Av per fas och topplinans Av.
-    const auto& after = afterGrid_->rows();
-    const cc::StoredPole pole = storedPoleOf(listed.rowId);
-    cc::PoleValues values;
-    if (listed.row >= 0 && static_cast<std::size_t>(listed.row) < after.size())
-        values = cc::poleValues(after[static_cast<std::size_t>(listed.row)], &pole, clashHeights_);
-    const std::string spanTip = tension ? "Spännkedja: Av används inte." : "";
-    const std::string outerTip = "Läget Excel räknar FAS1 och FAS3 med det största av deras Av, som ytterfaserna i Linhöjder.";
-    const std::array<glaze::TextInput*, 3> avInputs = {&smslAvF1, &smslAvF2, &smslAvF3};
-    const std::array<glaze::Picture*, 3> avIcons = {&smslAvF1Ikon, &smslAvF2Ikon, &smslAvF3Ikon};
-    for (std::size_t f = 0; f < 3; ++f) {
-        const std::string fas = "Av Fas" + std::to_string(f + 1);
-        put(*avInputs[f], *avIcons[f], values.av[f], !tension, "Länkat ur Stolptabell efter (" + fas + ").", "",
-            tension ? spanTip : (f != 1 && excel ? outerTip : ""));
-    }
-    const bool fas2 = pole.topAvFromFas2;
-    put(smslTopAv, smslTopAvIkon, values.topAv, !tension, "Länkat ur fliken Linhöjder (topplinans Av).",
-        "Saknas i fliken Linhöjder. Av FAS2 används.",
-        tension ? spanTip : "Används bara i läget Ny; läget Excel använder Av FAS2 som arket.");
-    if (fas2)
-        smslTopAv.setReadOnly(true);
-    smslTopAvFas2Chk.setChecked(fas2);
-    setOn(smslTopAvFas2Chk, !ro && !tension);
+    if (clashPoleSheet_)
+        clashPoleSheet_->contextMenu(e);
 }
 
-// Ett länkat fält: tom text tar bort det egna värdet (länkat igen), samma tal som det länkade
-// ändrar inget, och annat sparas som eget värde i clash_span (linhöjderna) eller clash_pole (Av).
-void MainWindow::smslLankCommitted(glaze::Widget* sender, glaze::ChangeArgs&)
+// En linhöjd i spanntabellen sparades av tabellens redigerare.
+void MainWindow::smslSpannGridCommitted(glaze::Widget*, glaze::CellChangeArgs& e)
 {
-    namespace lh = kalkyl::lineheight;
-    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+    if (clashFilling_ || readOnly() || e.row < 0 || (e.column != 1 && e.column != 2))
         return;
-    const auto* input = static_cast<const glaze::TextInput*>(sender);
-
-    // Sant när det nya värdet är samma tal som det som visas länkat.
-    const auto sameAsLinked = [](const cc::ShownValue& shown, const std::string& value) {
-        if (shown.source != cc::ValueSource::Linked && shown.source != cc::ValueSource::Fas2)
-            return false;
-        const auto a = storedNumber(shown.text);
-        const auto b = storedNumber(value);
-        return a && b && *a == *b;
-    };
-
-    // Linhöjderna per spann.
-    const std::array<std::pair<const glaze::TextInput*, std::pair<std::size_t, bool>>, 4> spanInputs = {
-        std::pair{&smslLhS1Fas, std::pair{std::size_t{0}, false}}, std::pair{&smslLhS1Topp, std::pair{std::size_t{0}, true}},
-        std::pair{&smslLhS2Fas, std::pair{std::size_t{1}, false}}, std::pair{&smslLhS2Topp, std::pair{std::size_t{1}, true}}};
-    for (const auto& [field, where] : spanInputs) {
-        if (field != input)
-            continue;
-        const lh::SpanKey key = clashFormSpans_[where.first];
-        if (!lh::isValidKey(key))
-            return;
-        const auto value = cc::acceptValue(cc::Field::LineHeight, input->text());
-        if (!value) {
-            setPoleStatus("Linhöjden måste vara ett tal som är 0 eller större, till exempel 12,3. Värdet ändrades inte.");
-            refreshClash();
-            return;
-        }
-        const cc::SpanValues shown = cc::spanValues(key, clashSpans_, clashHeights_);
-        cc::StoredSpan span{key, {}, {}};
-        for (const auto& s : clashSpans_)
-            if (s.key == key)
-                span = s;
-        std::string& own = where.second ? span.topHeightM : span.phaseHeightM;
-        if (value->empty())
-            own.clear();
-        else if (!sameAsLinked(where.second ? shown.topHeight : shown.phaseHeight, *value))
-            own = *value;
-        const auto saved = kalkyl::projectdb::setClashSpan(*project_, span);
-        if (!saved) {
-            if (saved.error().code == kalkyl::core::ErrorCode::NotFound) {
-                setPoleStatus(saved.error().message);
-            } else {
-                gfx::log("Linhöjden kunde inte sparas: %s", saved.error().detail.c_str());
-                glaze::messageBox(*this, "Linhöjden kunde inte sparas." + kNl + saved.error().message, "Kalkyl",
-                                  glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
-            }
-        } else {
-            updateTitle();
-        }
-        refreshClash();
-        return;
-    }
-
-    // Av per fas och topplinans Av.
-    const std::array<const glaze::TextInput*, 4> avInputs = {&smslAvF1, &smslAvF2, &smslAvF3, &smslTopAv};
-    const auto found = std::find(avInputs.begin(), avInputs.end(), input);
-    if (found == avInputs.end())
-        return;
-    const std::size_t which = static_cast<std::size_t>(found - avInputs.begin());
-    const auto value = cc::acceptValue(cc::Field::Av, input->text());
-    if (!value) {
-        setPoleStatus("Av måste vara ett tal, till exempel 265,9. Värdet ändrades inte.");
-        refreshClash();
-        return;
-    }
-    const auto listed = std::find_if(clashList_.begin(), clashList_.end(),
-                                     [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; });
-    const auto& after = afterGrid_->rows();
-    if (listed == clashList_.end() || listed->row < 0 || static_cast<std::size_t>(listed->row) >= after.size())
-        return;
-    const cc::StoredPole pole = storedPoleOf(clashSelected_);
-    const cc::PoleValues shown = cc::poleValues(after[static_cast<std::size_t>(listed->row)], &pole, clashHeights_);
-    const cc::ShownValue& current = which < 3 ? shown.av[which] : shown.topAv;
-    const std::string text = *value;
-    const bool keepLinked = !text.empty() && sameAsLinked(current, text);
-    editClashPole([&](cc::StoredPole& p) {
-        std::string& own = which < 3 ? p.avM[which] : p.topAvM;
-        own = keepLinked ? std::string() : text;
-    });
+    applyClashSpanEdits({{e.row, e.column, smslSpannGrid.cell(e.row, e.column)}});
 }
 
-// Kryssrutan Av FAS2: topplinans Av blir stolpens Av FAS2 (eller länkas igen när den kryssas av).
-void MainWindow::smslTopAvFas2ChkChanged(glaze::Widget*, glaze::ChangeArgs&)
+// Tangenterna i spanntabellen: Excel-beteendet, och Visa spannet… följer den aktuella raden.
+void MainWindow::smslSpannGridKeyDown(glaze::Widget*, glaze::KeyArgs& e)
 {
-    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
-        return;
-    const bool on = smslTopAvFas2Chk.isChecked();
-    editClashPole([on](cc::StoredPole& p) { p.topAvFromFas2 = on; });
-}
-
-// Hämta geometri (SvK): skriver de åtta geometrivärdena och stolptypen i en skrivning.
-void MainWindow::smslSvkDropChanged(glaze::Widget*, glaze::ChangeArgs&)
-{
-    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
-        return;
-    const int index = smslSvkDrop.selectedIndex();
-    const auto& geometries = cc::svkGeometries();
-    if (index < 0 || static_cast<std::size_t>(index) >= geometries.size())
-        return;
-    const cc::SvkGeometry geometry = geometries[static_cast<std::size_t>(index)];
-    editClashPole([&](cc::StoredPole& p) {
-        p.poleType = std::string(geometry.name);
-        p.phase1X = canonicalNumber(geometry.phase1.xM);
-        p.phase1Z = canonicalNumber(geometry.phase1.zM);
-        p.phase3X = canonicalNumber(geometry.phase3.xM);
-        p.phase3Z = canonicalNumber(geometry.phase3.zM);
-        p.top1X = canonicalNumber(geometry.top1.xM);
-        p.top1Z = canonicalNumber(geometry.top1.zM);
-        p.top2X = canonicalNumber(geometry.top2.xM);
-        p.top2Z = canonicalNumber(geometry.top2.zM);
-    });
-}
-
-// Häng eller Spänn för den valda stolpen. Vid Spänn låses kedjans fält och tillsatsvikten.
-void MainWindow::smslKedjaChanged(glaze::Widget*, glaze::ChangeArgs&)
-{
-    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
-        return;
-    const auto chain = smslSpannRadio.isChecked() ? cc::Chain::Tension : cc::Chain::Suspension;
-    editClashPole([chain](cc::StoredPole& p) { p.chain = chain; });
-}
-
-// Samma för alla faser: ikryssad skriver FAS1:s längd och vikt till FAS2 och FAS3. Avkryssad låser
-// upp alla sex fälten, och valet kommer ihåg att rutan är avkryssad också när värdena är lika.
-void MainWindow::smslKedjaSammaChkChanged(glaze::Widget*, glaze::ChangeArgs&)
-{
-    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
-        return;
-    if (smslKedjaSammaChk.isChecked()) {
-        clashChainSame_.erase(clashSelected_);
-        editClashPole([](cc::StoredPole& p) {
-            for (std::size_t i = 1; i < 3; ++i) {
-                p.chainLengthM[i] = p.chainLengthM[0];
-                p.chainWeightKg[i] = p.chainWeightKg[0];
-            }
-        });
-    } else {
-        clashChainSame_[clashSelected_] = false;
-        fillClashForm();
-    }
-}
-
-// Valet i spannlistan: Visa spannet… och tooltipen följer.
-void MainWindow::smslSpannListaChanged(glaze::Widget*, glaze::ChangeArgs&)
-{
+    if (clashSpanSheet_)
+        clashSpanSheet_->keyDown(e);
     updateClashSpanTip();
 }
 
-// Dubbelklick eller Enter i spannlistan öppnar detaljerna för spannet.
-void MainWindow::smslSpannListaActivated(glaze::Widget*, glaze::ActivateArgs&)
+// Musen i spanntabellen: markeringen, och Visa spannet… följer den aktuella raden.
+void MainWindow::smslSpannGridMouseUp(glaze::Widget*, glaze::MouseArgs& e)
 {
-    glaze::ClickArgs click;
-    smslVisaBtnClicked(nullptr, click);
+    if (clashSpanSheet_)
+        clashSpanSheet_->mouseUp(e);
+    updateClashSpanTip();
 }
 
-// Visa spannet…: öppnar ClashSpanDialog för det valda spannet när det har ett svar.
+// Snabbmenyn i spanntabellen: kopiera, klistra in, töm och Visa spannet….
+void MainWindow::smslSpannGridContextMenu(glaze::Widget*, glaze::ContextMenuArgs& e)
+{
+    if (clashSpanSheet_)
+        clashSpanSheet_->contextMenu(e);
+}
+
+// Visa spannet…: öppnar ClashSpanDialog för spannet på den aktuella raden när det har ett svar.
 void MainWindow::smslVisaBtnClicked(glaze::Widget*, glaze::ClickArgs&)
 {
-    const int selected = smslSpannLista.selectedIndex();
-    if (selected < 0 || static_cast<std::size_t>(selected) >= clashPlan_.size())
+    const int row = smslSpannGrid.currentRow();
+    if (row < 0 || static_cast<std::size_t>(row) >= clashPlan_.size())
         return;
-    const auto& span = clashPlan_[static_cast<std::size_t>(selected)];
+    const auto& span = clashPlan_[static_cast<std::size_t>(row)];
     const auto it = clashCache_.find(span.signature);
     if (span.state != cc::SpanState::Ready || it == clashCache_.end() || !it->second.result)
         return;
@@ -3982,30 +3779,254 @@ void MainWindow::smslVisaBtnClicked(glaze::Widget*, glaze::ClickArgs&)
     dlg.run(*this);
 }
 
-// Sparar den valda stolpens post efter att edit ändrat den. Ett fel visas (en försvunnen rad i
-// statusraden, andra fel i en ruta). Fliken läses om efteråt, så att fälten visar det sparade.
-bool MainWindow::editClashPole(const std::function<void(cc::StoredPole&)>& edit)
+// Ändrade celler i stolptabellen: varje text kontrolleras för sin rad, skrivs i stolpens post och
+// varje ändrad post sparas. Den första ogiltiga texten visas i statusraden.
+void MainWindow::applyClashPoleEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits)
 {
-    if (clashSelected_ <= 0)
-        return false;
-    cc::StoredPole pole = storedPoleOf(clashSelected_);
-    pole.rowId = clashSelected_;
-    edit(pole);
-    const auto saved = kalkyl::projectdb::setClashPole(*project_, pole);
-    if (!saved) {
+    if (readOnly())
+        return;
+    const auto& defs = cc::poleSheetRows();
+    std::map<std::size_t, cc::StoredPole> changed;
+    std::string rejected;
+    for (const auto& e : edits) {
+        if (e.column < 1 || e.row < 0 || static_cast<std::size_t>(e.row) >= defs.size())
+            continue;
+        const auto index = static_cast<std::size_t>(e.column - 1);
+        if (index >= clashList_.size())
+            continue;
+        const cc::SheetRowDef& def = defs[static_cast<std::size_t>(e.row)];
+        const auto accepted = cc::acceptSheetText(def.item, e.text);
+        if (!accepted) {
+            if (rejected.empty()) {
+                const bool chainValue = def.field == cc::Field::ChainLength || def.field == cc::Field::ChainWeight ||
+                                        def.field == cc::Field::HolderLength || def.field == cc::Field::HolderWeight ||
+                                        def.field == cc::Field::ExtraWeight || def.field == cc::Field::LineHeight;
+                const bool negative = def.kind == cc::SheetKind::Number && chainValue &&
+                                      cc::acceptValue(cc::Field::PhaseX, e.text).has_value();
+                rejected = std::string(def.label) + " för " + clashList_[index].label + ": " +
+                           (negative ? "värdet kan inte vara negativt." : "\"" + e.text + "\" är inget giltigt värde.");
+            }
+            continue;
+        }
+        auto it = changed.find(index);
+        if (it == changed.end()) {
+            cc::StoredPole pole = storedPoleOf(clashList_[index].rowId);
+            pole.rowId = clashList_[index].rowId;
+            it = changed.emplace(index, std::move(pole)).first;
+        }
+        cc::applySheetValue(it->second, def.item, *accepted, clashPoleInfo(index).values);
+    }
+    std::vector<cc::StoredPole> poles;
+    for (auto& [index, pole] : changed)
+        if (!(pole == storedPoleOf(pole.rowId)))
+            poles.push_back(std::move(pole));
+    if (!rejected.empty())
+        setPoleStatus(rejected + " Värdet ändrades inte.");
+    if (poles.empty()) {
+        refreshClash();
+        return;
+    }
+    saveClashPoles(poles);
+}
+
+// Ändrade linhöjder i spanntabellen: varje text kontrolleras och blir ett eget värde, eller länkat
+// igen när den är tom eller samma tal som det länkade. Varje ändrat spann sparas.
+void MainWindow::applyClashSpanEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits)
+{
+    namespace lh = kalkyl::lineheight;
+    if (readOnly())
+        return;
+    std::map<lh::SpanKey, cc::StoredSpan> changed;
+    bool rejected = false;
+    for (const auto& e : edits) {
+        if ((e.column != 1 && e.column != 2) || e.row < 0 || static_cast<std::size_t>(e.row) >= clashPlan_.size())
+            continue;
+        const auto value = cc::acceptValue(cc::Field::LineHeight, e.text);
+        if (!value) {
+            rejected = true;
+            continue;
+        }
+        const auto& planned = clashPlan_[static_cast<std::size_t>(e.row)];
+        const lh::SpanKey key = lh::spanKey(planned.rowId1, planned.rowId2);
+        auto it = changed.find(key);
+        if (it == changed.end()) {
+            cc::StoredSpan span{key, {}, {}};
+            for (const auto& s : clashSpans_)
+                if (s.key == key)
+                    span = s;
+            it = changed.emplace(key, span).first;
+        }
+        const cc::SpanValues shown = cc::spanValues(key, clashSpans_, clashHeights_);
+        if (e.column == 1)
+            it->second.phaseHeightM = cc::ownValue(*value, shown.phaseHeight);
+        else
+            it->second.topHeightM = cc::ownValue(*value, shown.topHeight);
+    }
+    if (rejected)
+        setPoleStatus("Linhöjden måste vara ett tal som är 0 eller större, till exempel 12,3. Värdet ändrades inte.");
+    bool saved = false;
+    for (const auto& [key, span] : changed) {
+        const auto result = kalkyl::projectdb::setClashSpan(*project_, span);
+        if (result) {
+            saved = true;
+        } else if (result.error().code == kalkyl::core::ErrorCode::NotFound) {
+            setPoleStatus(result.error().message);
+        } else {
+            gfx::log("Linhöjden kunde inte sparas: %s", result.error().detail.c_str());
+            glaze::messageBox(*this, "Linhöjden kunde inte sparas." + kNl + result.error().message, "Kalkyl",
+                              glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
+            break;
+        }
+    }
+    if (saved)
+        updateTitle();
+    refreshClash();
+}
+
+// Hämta geometri (SvK): stolptypen och de åtta geometrivärdena för varje stolpe i spalterna.
+void MainWindow::applySvkGeometry(int firstColumn, int lastColumn, std::size_t geometry)
+{
+    const auto& geometries = cc::svkGeometries();
+    if (readOnly() || geometry >= geometries.size())
+        return;
+    const cc::SvkGeometry& g = geometries[geometry];
+    std::vector<cc::StoredPole> poles;
+    for (int column = std::max(1, firstColumn); column <= lastColumn; ++column) {
+        const auto index = static_cast<std::size_t>(column - 1);
+        if (index >= clashList_.size())
+            break;
+        cc::StoredPole p = storedPoleOf(clashList_[index].rowId);
+        p.rowId = clashList_[index].rowId;
+        p.poleType = std::string(g.name);
+        p.phase1X = canonicalNumber(g.phase1.xM);
+        p.phase1Z = canonicalNumber(g.phase1.zM);
+        p.phase3X = canonicalNumber(g.phase3.xM);
+        p.phase3Z = canonicalNumber(g.phase3.zM);
+        p.top1X = canonicalNumber(g.top1.xM);
+        p.top1Z = canonicalNumber(g.top1.zM);
+        p.top2X = canonicalNumber(g.top2.xM);
+        p.top2Z = canonicalNumber(g.top2.zM);
+        poles.push_back(std::move(p));
+    }
+    if (!poles.empty())
+        saveClashPoles(poles);
+}
+
+// Sparar posterna en i taget. En försvunnen rad visas i statusraden och andra fel i en ruta, och
+// fliken läses om efteråt så att tabellen visar det sparade.
+bool MainWindow::saveClashPoles(const std::vector<cc::StoredPole>& poles)
+{
+    bool all = true;
+    bool any = false;
+    for (const cc::StoredPole& pole : poles) {
+        const auto saved = kalkyl::projectdb::setClashPole(*project_, pole);
+        if (saved) {
+            any = true;
+            continue;
+        }
+        all = false;
         if (saved.error().code == kalkyl::core::ErrorCode::NotFound) {
             setPoleStatus(saved.error().message);
         } else {
             gfx::log("Stolpens värden kunde inte sparas: %s", saved.error().detail.c_str());
             glaze::messageBox(*this, "Stolpens värden kunde inte sparas." + kNl + saved.error().message, "Kalkyl",
                               glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
+            break;
         }
-        refreshClash();
-        return false;
     }
-    updateTitle();
+    if (any)
+        updateTitle();
     refreshClash();
-    return true;
+    return all;
+}
+
+// Kopians text: stolptabellens cell som den visas (kryssrutan som Ja), spanntabellens som den står.
+std::string MainWindow::ClashSheetHost::copyText(int row, int column) const
+{
+    if (!poles_)
+        return window_.smslSpannGrid.cell(row, column);
+    const auto& defs = cc::poleSheetRows();
+    const auto c = static_cast<std::size_t>(column - 1);
+    if (column < 1 || c >= window_.clashCells_.size() || row < 0 || static_cast<std::size_t>(row) >= defs.size())
+        return {};
+    return cc::sheetCopyText(defs[static_cast<std::size_t>(row)], window_.clashCells_[c][static_cast<std::size_t>(row)]);
+}
+
+// Cellens bakgrund: grönt för ett länkat värde och grått för ett förval eller ett värde som saknas,
+// och i spanntabellen svarets färg i Resultat.
+std::optional<gfx::Color> MainWindow::ClashSheetHost::baseColor(int row, int column) const
+{
+    const gfx::Color linked{146, 208, 80, 60};
+    const gfx::Color dim{128, 128, 128, 45};
+    if (poles_) {
+        const auto c = static_cast<std::size_t>(column - 1);
+        if (column < 1 || c >= window_.clashCells_.size() || row < 0 ||
+            static_cast<std::size_t>(row) >= window_.clashCells_[c].size())
+            return std::nullopt;
+        const cc::SheetCellView& view = window_.clashCells_[c][static_cast<std::size_t>(row)];
+        if (view.linked)
+            return linked;
+        if (view.dim)
+            return dim;
+        return std::nullopt;
+    }
+    const auto r = static_cast<std::size_t>(row);
+    if (row < 0 || r >= window_.clashSpanHeights_.size())
+        return std::nullopt;
+    if (column == 1 || column == 2) {
+        const cc::ShownValue& v = column == 1 ? window_.clashSpanHeights_[r].phaseHeight : window_.clashSpanHeights_[r].topHeight;
+        if (v.source == cc::ValueSource::Linked)
+            return linked;
+        if (v.source == cc::ValueSource::Default)
+            return dim;
+        return std::nullopt;
+    }
+    if (column == kClashResultColumn && r < window_.clashSpanFill_.size())
+        return window_.clashSpanFill_[r];
+    return std::nullopt;
+}
+
+// Ändringarna från en inklistring eller Delete.
+void MainWindow::ClashSheetHost::applyEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits)
+{
+    if (poles_)
+        window_.applyClashPoleEdits(edits);
+    else
+        window_.applyClashSpanEdits(edits);
+}
+
+// Snabbmenyn: Hämta geometri (SvK) för de markerade stolparna, eller Visa spannet….
+void MainWindow::ClashSheetHost::addMenuItems(glaze::Menu& menu, const kalkyl::sheetgrid::CellRect& selection)
+{
+    if (!poles_) {
+        menu.addSeparator();
+        glaze::MenuItem& show = menu.addItem("Visa spannet…");
+        show.enabled = window_.smslVisaBtn.isEnabled();
+        show.onClick = [this] {
+            glaze::ClickArgs click;
+            window_.smslVisaBtnClicked(nullptr, click);
+        };
+        return;
+    }
+    menu.addSeparator();
+    glaze::MenuItem& submenu = menu.addSubmenu("Hämta geometri (SvK)");
+    const bool enabled = !window_.readOnly() && selection.column1 >= 1;
+    const auto& geometries = cc::svkGeometries();
+    for (std::size_t i = 0; i < geometries.size(); ++i) {
+        glaze::MenuItem entry;
+        entry.text = std::string(geometries[i].name);
+        entry.enabled = enabled;
+        const int first = selection.column0;
+        const int last = selection.column1;
+        entry.onClick = [this, first, last, i] { window_.applySvkGeometry(first, last, i); };
+        submenu.submenu.push_back(std::move(entry));
+    }
+}
+
+// Statusraden får SheetGrids meddelanden.
+void MainWindow::ClashSheetHost::showStatus(const std::string& text)
+{
+    window_.setPoleStatus(text);
 }
 
 // Sparar de gemensamma värdena efter att edit ändrat dem, med samma felhantering som stolpen.

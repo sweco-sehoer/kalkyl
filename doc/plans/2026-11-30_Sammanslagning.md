@@ -2070,6 +2070,14 @@ Fyra Sonnet-agenter (high) arbetar samtidigt. Varje fil har exakt en ägare. Pak
   - Kryssrutan Av FAS2 vid topplinans Av ger stolpens Av FAS2.
   - Läget Excel räknar FAS1 och FAS3 med ytterfasernas Av (det största av Av Fas1 och Fas3, som i Linhöjder), läget Ny varje fas med sitt (användarens beslut, PM:et S16 och A13).
   - Steg 12 ger `clash_pole` de egna Av och kryssrutan och lägger till `clash_span` med de egna linhöjderna per spann.
+- **Tabeller i stället för formulär (beslut 2026-12-01, förslag B).** Stolplistan, stolpformuläret och gruppen Linhöjder och Av ersätts av två tabeller med Excel-markering (`sheetGrid`):
+  - **Stolptabellen** har en spalt per stolpe i listan (de förändrade ±2) och en rad per fält, som arket med Stolpe 379 och 380 bredvid varandra:
+    status, stolptyp, kedja (rullista Häng/Spänn), geometrin (FAS1, FAS3, TOPP1, TOPP2, X och Z), kedjans längd och vikt per fas, tillsatsvikt,
+    topplinehållarens längd och vikt, samma utslag (kryssruta), Av FAS1–3 och topplinans Av med ⟳ och kryssrutan Av FAS2, och låst Ah och brytvinkel ur Stolptabell efter.
+    Rubrikrader delar in fälten. Spänn släcker kedjan, tillsatsvikten, hållaren, samma utslag och Av. Hämta geometri (SvK) ligger i snabbmenyn för de markerade spalterna.
+    Samma för alla faser försvinner; kopiera och klistra in ersätter den. Ritningen visar stolpen i den aktuella spalten.
+  - **Spanntabellen** har en rad per spann: Spann, Linhöjd fas och Linhöjd topp (redigerbara, ⟳ när länkade), Längd, Fas–fas, Krav, Fas–topp, Krav, Resultat och Anmärkning.
+  - Beräkningen, databasen och de länkade värdena ändras inte.
 - **Utskrifterna 379–380.** Läget Excel ger samma värden som användarens två utskrifter ur Excel (topplina 124 mm² OPGW och 142 mm² FeAl DOTTEREL) i alla celler, med kedjans längd 4,195 och 4,085 m (utskriften visar två decimaler). De kan bli facit F1 och F2.
 
 ---

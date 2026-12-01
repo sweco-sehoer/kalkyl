@@ -66,19 +66,17 @@ std::string meterText(double m) {
 
 } // namespace
 
-// Fasernas infästningar (FAS2 i origo) med tvärarmen mellan dem i x-ordning, kedjorna och linorna,
-// och topparna med topplinehållare och topplina. Gränserna täcker alla punkter.
+// Fasernas infästningar (FAS2 i origo) utan linjer mellan dem, kedjorna och linorna, och topparna
+// med topplinehållare och topplina. Gränserna täcker alla punkter.
 Drawing buildDrawing(const PoleGeometry& g) {
     Drawing d;
     d.empty = !g.phase1 && !g.phase3 && !g.top1 && !g.top2;
     bool first = true;
 
     const std::array<std::optional<Point>, 3> phases = {g.phase1, Point{}, g.phase3};
-    std::vector<Point> arm;
     for (std::size_t i = 0; i < 3; ++i) {
         if (!phases[i]) continue;
         const Point a = *phases[i];
-        arm.push_back(a);
         d.dots.push_back({a, Part::Attachment});
         grow(d, a, first);
         Point end = a;
@@ -98,8 +96,6 @@ Drawing buildDrawing(const PoleGeometry& g) {
         }
         if (wires.size() == 3) d.segments.push_back({wires[2], wires[0], Part::Yoke});
     }
-    std::sort(arm.begin(), arm.end(), [](const Point& a, const Point& b) { return a.xM < b.xM; });
-    for (std::size_t i = 1; i < arm.size(); ++i) d.segments.push_back({arm[i - 1], arm[i], Part::Arm});
 
     const std::array<std::pair<const std::optional<Point>*, const char*>, 2> tops = {
         std::pair{&g.top1, "TOPP1"}, std::pair{&g.top2, "TOPP2"}};

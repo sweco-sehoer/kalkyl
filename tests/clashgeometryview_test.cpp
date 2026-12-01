@@ -64,13 +64,13 @@ void testEmpty()
     CHECK(d.labels.size() == 1 && d.labels[0].text == "FAS2");
 }
 
-// Simplex med häng: tvärarmen i x-ordning, tre kedjor rakt ned, linorna i kedjornas ände, två
+// Simplex med häng: infästningarna utan linjer mellan dem, tre kedjor rakt ned, linorna i kedjornas ände, två
 // topplinehållare med topplinorna och gränserna runt allt.
 void testSimplex()
 {
     const Drawing d = buildDrawing(b2());
     CHECK(!d.empty);
-    CHECK(countSegments(d, Part::Arm) == 2);
+    CHECK(d.segments.size() == 5);
     CHECK(countSegments(d, Part::Chain) == 3);
     CHECK(countSegments(d, Part::Holder) == 2);
     CHECK(countSegments(d, Part::Yoke) == 0);
@@ -82,8 +82,9 @@ void testSimplex()
     CHECK(hasDot(d, Part::TopWire, Point{6.85, 4.9}));
     CHECK(d.minX == -12 && d.maxX == 12 && d.minZ == -4.2 && d.maxZ == 5);
     CHECK(d.segments[0].part == Part::Chain);
-    const auto arm = std::find_if(d.segments.begin(), d.segments.end(), [](const Segment& s) { return s.part == Part::Arm; });
-    CHECK(arm != d.segments.end() && arm->a == (Point{-12, 0}) && arm->b == (Point{0, 0}));
+    // Ingen linje mellan fasernas infästningar: varje linje går lodrätt (kedja eller hållare).
+    for (const Segment& s : d.segments)
+        CHECK(s.a.xM == s.b.xM);
     std::vector<std::string> labels;
     for (const Label& l : d.labels)
         labels.push_back(l.text);
@@ -138,14 +139,14 @@ void testTension()
     CHECK(d.minZ == 0);
 }
 
-// Bara en topp: ingen tvärarm utöver FAS2, en topplina och ritningen är inte tom.
+// Bara en topp: en topplina, inga linjer utöver hållaren och ritningen är inte tom.
 void testTopOnly()
 {
     PoleGeometry g;
     g.top1 = Point{0, 6};
     const Drawing d = buildDrawing(g);
     CHECK(!d.empty);
-    CHECK(countSegments(d, Part::Arm) == 0);
+    CHECK(countSegments(d, Part::Holder) == static_cast<int>(d.segments.size()));
     CHECK(countDots(d, Part::TopWire) == 1);
     CHECK(d.maxZ == 6 && d.minZ == 0);
 }
