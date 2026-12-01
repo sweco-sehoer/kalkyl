@@ -5,6 +5,8 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +15,9 @@
 
 #include "anCalc/normal_span.h"
 #include "autoMode/auto_mode.h"
+#include "clashCalc/clash_calc.h"
+#include "clashCalc/clash_input.h"
+#include "clashGeometryView/clash_geometry_view.h"
 #include "conductor/conductor.h"
 #include "lineCalc/line_calc.h"
 #include "lineHeight/line_height.h"
@@ -126,6 +131,107 @@ private:
     glaze::Button lcKopieraBtn;
     glaze::Button lcTaBortBtn;
     glaze::ListView lcLista;
+    glaze::TabPage smslSida;
+    glaze::Panel smslPanel;
+    glaze::Panel smslTopPanel;
+    glaze::Panel smslSpannPanel;
+    glaze::Panel smslStolpPanel;
+    glaze::Panel smslFormPanel;
+    glaze::Label smslRubrik;
+    glaze::Button smslBeraknaBtn;
+    glaze::Radio smslNyRadio;
+    glaze::Radio smslExcelRadio;
+    glaze::Button smslLageInfoBtn;
+    glaze::Label smslStatus;
+    glaze::Label smslInfo;
+    glaze::GroupBox smslGemGrp;
+    glaze::Label smslUmLbl;
+    glaze::Dropdown smslUmDrop;
+    glaze::Label smslKravLbl;
+    glaze::Label smslKonfLbl;
+    glaze::Label smslPlexHLbl;
+    glaze::TextInput smslPlexH;
+    glaze::Label smslPlexVLbl;
+    glaze::TextInput smslPlexV;
+    glaze::Label smslLinorLbl;
+    glaze::Label smslStolpRubrik;
+    glaze::ListView smslStolpLista;
+    glaze::GroupBox smslStolpGrp;
+    glaze::GroupBox smslGeoGrp;
+    glaze::Label smslGeoXLbl;
+    glaze::Label smslGeoZLbl;
+    glaze::Label smslF1Lbl;
+    glaze::TextInput smslF1X;
+    glaze::TextInput smslF1Z;
+    glaze::Label smslF3Lbl;
+    glaze::TextInput smslF3X;
+    glaze::TextInput smslF3Z;
+    glaze::Label smslT1Lbl;
+    glaze::TextInput smslT1X;
+    glaze::TextInput smslT1Z;
+    glaze::Label smslT2Lbl;
+    glaze::TextInput smslT2X;
+    glaze::TextInput smslT2Z;
+    glaze::GroupBox smslIndGrp;
+    glaze::Label smslTypLbl;
+    glaze::TextInput smslTyp;
+    glaze::Label smslSvkLbl;
+    glaze::Dropdown smslSvkDrop;
+    glaze::Radio smslHangRadio;
+    glaze::Radio smslSpannRadio;
+    glaze::Label smslTillsLbl;
+    glaze::TextInput smslTillsats;
+    glaze::Label smslHallareLbl;
+    glaze::TextInput smslHallareLangd;
+    glaze::Label smslHallareNot;
+    glaze::Label smslHallareViktLbl;
+    glaze::TextInput smslHallareVikt;
+    glaze::Checkbox smslSammaUtslagChk;
+    kalkyl::clashgeometryview::ClashGeometryView smslGeoView;
+    glaze::GroupBox smslKedjaGrp;
+    glaze::Checkbox smslKedjaSammaChk;
+    glaze::Label smslKedjaF1Lbl;
+    glaze::Label smslKedjaF2Lbl;
+    glaze::Label smslKedjaF3Lbl;
+    glaze::Label smslKLLbl;
+    glaze::TextInput smslKL1;
+    glaze::TextInput smslKL2;
+    glaze::TextInput smslKL3;
+    glaze::Label smslKVLbl;
+    glaze::TextInput smslKV1;
+    glaze::TextInput smslKV2;
+    glaze::TextInput smslKV3;
+    glaze::GroupBox smslLhGrp;
+    glaze::Label smslLhFasLbl;
+    glaze::Label smslLhToppLbl;
+    glaze::Label smslLhS1Lbl;
+    glaze::Picture smslLhS1FasIkon;
+    glaze::TextInput smslLhS1Fas;
+    glaze::Picture smslLhS1ToppIkon;
+    glaze::TextInput smslLhS1Topp;
+    glaze::Label smslLhS2Lbl;
+    glaze::Picture smslLhS2FasIkon;
+    glaze::TextInput smslLhS2Fas;
+    glaze::Picture smslLhS2ToppIkon;
+    glaze::TextInput smslLhS2Topp;
+    glaze::Label smslAvF1Lbl;
+    glaze::Picture smslAvF1Ikon;
+    glaze::TextInput smslAvF1;
+    glaze::Label smslAvF2Lbl;
+    glaze::Picture smslAvF2Ikon;
+    glaze::TextInput smslAvF2;
+    glaze::Label smslAvF3Lbl;
+    glaze::Picture smslAvF3Ikon;
+    glaze::TextInput smslAvF3;
+    glaze::Label smslTopAvLbl;
+    glaze::Picture smslTopAvIkon;
+    glaze::TextInput smslTopAv;
+    glaze::Checkbox smslTopAvFas2Chk;
+    glaze::Label smslLhNot;
+    glaze::Label smslEfterLbl;
+    glaze::Label smslSpannRubrik;
+    glaze::Button smslVisaBtn;
+    glaze::ListView smslSpannLista;
     void initializeComponent();
 #pragma endregion
 
@@ -540,6 +646,99 @@ private:
     // och vänster-raderna heter som en topplina. Värdena läses ur byggPmValues_.
     void rebuildByggPm();
 
+    // Flikbytet: när Sammanslagning visas räknas de spann som saknar svar.
+    void flikarChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Beräkna: tömmer svaren för spannen i listan och räknar alla spann som är med direkt.
+    void smslBeraknaBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+
+    // Läget Ny eller Excel: sparas i projektet och spannen räknas om.
+    void smslLageChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // i-knappen vid lägena: öppnar PM:et om avstegen från Excel-arket.
+    void smslLageInfoBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+
+    // Spänningsnivån: sparas i projektet och kraven visas.
+    void smslUmDropChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // De gemensamma talfälten (topplinehållaren och faskonfigurationens avstånd): kontrolleras och sparas.
+    void smslGemCommitted(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Kryssrutan Hängkedja antas ha samma utslag som linan: sparas i projektet.
+    void smslSammaUtslagChkChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Valet i stolplistan: formuläret visar den valda stolpen.
+    void smslStolpListaChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Ett talfält eller stolptypen i stolpformuläret (geometrin, tillsatsvikten, kedjan): kontrolleras och sparas.
+    void smslFaltCommitted(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Ett länkat fält i gruppen Linhöjder och Av (linhöjd per spann, Av per fas, topplinans Av):
+    // tom text länkar igen, samma tal som det länkade ändrar inget och annat blir ett eget värde,
+    // som bara gäller sammanslagningen (setClashPole eller setClashSpan).
+    void smslLankCommitted(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Kryssrutan Av FAS2 vid topplinans Av: sparas för den valda stolpen.
+    void smslTopAvFas2ChkChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Fyller gruppen Linhöjder och Av för den valda stolpen: spannen runt den i listan, Av per fas
+    // och topplinans Av, med länksymbolen för länkade värden.
+    void fillClashLinks(const kalkyl::clashcalc::ListPole& listed, bool tension);
+
+    // Rullistan Hämta geometri (SvK): skriver geometrin och stolptypen i en skrivning.
+    void smslSvkDropChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Häng eller Spänn för den valda stolpen: sparas, och kedjans fält låses vid Spänn.
+    void smslKedjaChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Samma för alla faser: ikryssad skriver FAS1:s värden till alla tre faserna.
+    void smslKedjaSammaChkChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Valet i spannlistan: Visa spannet… tänds för ett spann med svar.
+    void smslSpannListaChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Dubbelklick eller Enter i spannlistan: öppnar detaljfönstret.
+    void smslSpannListaActivated(glaze::Widget* sender, glaze::ActivateArgs& e);
+
+    // Visa spannet…: öppnar ClashSpanDialog för det valda spannet.
+    void smslVisaBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+
+    // Läser projektets sammanslagningsdata och stolptabellerna, bygger listan, spannen och
+    // signaturerna, fyller fliken och startar beräkningen av spann som saknar svar (om fliken är framme).
+    void refreshClash();
+
+    // Fyller stolplistan ur clashList_ och väljer stolpen clashSelected_ (annars den första).
+    void fillClashLists();
+
+    // Fyller formuläret för den valda stolpen och de gemensamma fälten ur det sparade, med lås
+    // för Spänn och skrivskyddat.
+    void fillClashForm();
+
+    // Fyller spannlistan ur clashPlan_ och clashCache_ och uppdaterar statusraden.
+    void fillClashSpans();
+
+    // Startar arbetstråden för de spann vars signatur saknas i clashCache_. En körning i taget.
+    void startClashCalc();
+
+    // Statusraden i fliken: antalen spann som räknats, godkänts, inte är med eller inte kan räknas.
+    void updateClashStatus();
+
+    // Sparar den valda stolpens post efter att edit ändrat den. Svarar om det lyckades och visar
+    // annars felet; refreshClash körs efteråt.
+    bool editClashPole(const std::function<void(kalkyl::clashcalc::StoredPole&)>& edit);
+
+    // Sparar de gemensamma värdena efter att edit ändrat dem. Svarar om det lyckades.
+    bool editClashSettings(const std::function<void(kalkyl::clashcalc::StoredSettings&)>& edit);
+
+    // Den sparade posten för raden rowId, eller en tom post med Häng.
+    kalkyl::clashcalc::StoredPole storedPoleOf(std::int64_t rowId) const;
+
+    // Sant när fliken Sammanslagning är framme.
+    bool clashTabShown() const;
+
+    // Tooltipen på spannlistan för det valda spannet: orsakerna, anmärkningarna och minsta avstånden.
+    void updateClashSpanTip();
+
     kalkyl::systemdb::SystemDb*   sys_ = nullptr;
     kalkyl::projectdb::ProjectDb* project_ = nullptr;
     Outcome outcome_ = Outcome::Exit;
@@ -577,5 +776,19 @@ private:
     AutoPanel afterPanel_;                                           // panelen Automatiskt läge i efter
     int gridStatusPanel_ = -1;                                       // statusradens panel för tabellens meddelanden
     glaze::FileDialog importFileDlg_{glaze::FileDialogMode::Open};   // filväljaren för Importera stolptabell…
-    glaze::threads::Worker saveWorker_;                              // sist, så att den rivs först
+    std::vector<kalkyl::clashcalc::ListPole> clashList_;             // stolparna i fliken Sammanslagning
+    std::vector<kalkyl::clashcalc::PlannedSpan> clashPlan_;          // spannen mellan grannstolparna i listan
+    std::vector<kalkyl::clashcalc::StoredPole> clashPoles_;          // sparade per stolpe-värden
+    kalkyl::clashcalc::StoredSettings clashSettings_;                // sparade gemensamma värden
+    kalkyl::clashcalc::DocLines clashLines_;                         // linorna ur Dokumentation
+    kalkyl::lineheight::StoredHeights clashHeights_;                 // linhöjderna och topplinans Av
+    std::vector<kalkyl::clashcalc::StoredSpan> clashSpans_;          // sammanslagningens egna linhöjder
+    std::array<kalkyl::lineheight::SpanKey, 2> clashFormSpans_{};    // spannen bakåt och framåt i formuläret
+    std::map<std::string, kalkyl::clashcalc::SpanCalculation> clashCache_;  // svar på signatur
+    std::int64_t clashSelected_ = 0;                                 // vald stolpe (radens id)
+    std::map<std::int64_t, bool> clashChainSame_;                    // användarens val av Samma för alla faser
+    bool clashRunning_ = false;                                      // arbetstråden räknar
+    bool clashFilling_ = false;                                      // formuläret fylls ur koden
+    glaze::threads::Worker saveWorker_;                              // bakgrundssparningen, rivs före allt ovan
+    glaze::threads::Worker clashWorker_;                             // sist, så att den rivs först
 };

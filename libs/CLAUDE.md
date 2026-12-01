@@ -10,7 +10,8 @@ Beroendena går åt ett håll: `core` ← `platform` ← `db` ← `systemdb`/`pr
 `conductor` och `tableText` beror bara på standardbiblioteket, `anCalc` beror på `tableText`,
 `lineCalc` beror på `conductor` och `tableText`, `poleTable` beror på `tableText`, `systemdb` beror på `db` och `conductor`, och `projectdb` beror på `db`, `anCalc`, `autoMode`, `conductor`, `lineCalc`, `tableText` och `poleTable`.
 `autoMode` beror på `poleTable` och `anCalc`; `poleView` beror på `poleTable`, `autoMode` och `tableText`; `poleGrid` beror på `glaze`, `sheetGrid`, `poleTable`, `autoMode`, `tableText` och `poleView`.
-`lineHeight` beror på `poleTable` (PUBLIC) och `poleView` och `tableText`; `lineHeightSheet` beror på `glaze` och `lineHeight`, och `projectdb` beror också på `lineHeight`.
+`lineHeight` beror på `poleTable` (PUBLIC) och `poleView` och `tableText`; `lineHeightSheet` beror på `glaze` och `lineHeight`, och `projectdb` beror också på `lineHeight`. `clashGeometryView` beror bara på `glaze`.
+`clashCalc` beror på `lineCalc`, `lineHeight` och `poleTable` (PUBLIC) och `poleView`, `autoMode` och `tableText` (PRIVATE), och `projectdb` beror också på `clashCalc`.
 `sheetGrid` beror på `glaze` och `tableText`.
 `xlsx` beror på `core`, `platform` och miniz (`kalkyl_miniz`); `poleImport` beror på `xlsx`, `poleTable`, `autoMode` och `tableText`.
 Katalogen får gärna ha versal i mitten (`anCalc`), och målet och namnrymden skrivs med gemener (`kalkyl_ancalc`, `kalkyl::ancalc`).
@@ -30,6 +31,7 @@ exporterar `libs/` som include-katalog. Namnrymderna heter `kalkyl::core`, `kalk
 | `poleView/` | Vyn av Stolptabell efter som rena funktioner: filtret Förändrade ±2, det ändrade området, de grå raderna, rullningsmålet och infotexten (`kalkyl_poleview`) |
 | `lineHeight/` | Fliken Linhöjder som rena funktioner: spannen på radernas id, blocken, medelvärdena (exakt i decimaltext), det som ska stå kvar när efter ändras, bladets celler, färger och texter (`kalkyl_lineheight`) |
 | `lineCalc/` | Linberäkningen enligt arket Linberäkning och lastfallsmallarna som rena funktioner (`kalkyl_linecalc`) |
+| `clashCalc/` | Sammanslagningen som rena funktioner: avstånden fas–fas och fas–topp per spann i lägena Excel och Ny, listan med stolpar, stolparnas status, spannen, signaturen och SvK-geometrierna (`kalkyl_clashcalc`) |
 | `platform/` | Win32-nära hjälpmedel: text, system, filer, låsfil och filassociation (`kalkyl_platform`) |
 | `xlsx/` | Excelfiler: celler, delade strängar, talformat och sammanslagningar ur .xlsx och .xlsm med miniz, utan makron (`kalkyl_xlsx`, och `kalkyl_miniz` för zip-källorna) |
 | `poleImport/` | Importen av en stolptabell: rubrikerna, valet av kolumner, utdraget och rådata som rena funktioner (`kalkyl_poleimport`) |
@@ -40,5 +42,6 @@ exporterar `libs/` som include-katalog. Namnrymderna heter `kalkyl::core`, `kalk
 | `sheetGrid/` | Excel-beteendet i en DataGrid: markering, urklipp och inklistring (`kalkyl_sheetgrid`) |
 | `poleGrid/` | Stolptabellen i en DataGrid: raderna, Excel-markeringen, papperskorgen, färgerna och snabbmenyn, delad av Stolptabell före och efter (`kalkyl_polegrid`) |
 | `lineHeightSheet/` | `LineHeightSheet`: linhöjdsbladet som egen GlazeUI-widget, ett OBJECT-bibliotek som också länkas in i glaze-render och GlazeBuilder (`kalkyl_lineheightsheet`) |
+| `clashGeometryView/` | `ClashGeometryView`: stolpens geometri i fliken Sammanslagning ritad i skala som egen GlazeUI-widget, med den rena `buildDrawing`, ett OBJECT-bibliotek som också länkas in i glaze-render och GlazeBuilder (`kalkyl_clashgeometryview`) |
 
 Inga tester ligger här. Alla tester ligger i `tests/` i roten, byggs med `-DKALKYL_TESTS=ON` och körs med `ctest`.

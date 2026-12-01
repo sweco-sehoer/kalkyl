@@ -303,4 +303,74 @@ inline constexpr std::string_view kStep9 = R"sql(
 ALTER TABLE pole_after ADD COLUMN coord_z_fas2 TEXT;
 )sql";
 
+// Steg 10 (user_version 9 -> 10): sammanslagningens indata. clash_settings har de gemensamma
+// värdena (en rad) och clash_pole det per stolpe, på radens id i Stolptabell efter. Båda tabellerna
+// börjar tomma, och inget befintligt data rörs.
+inline constexpr std::string_view kStep10 = R"sql(
+-- Sammanslagningens gemensamma indata: en rad (id = 1). Talen är kanonisk decimaltext och NULL när
+-- de inte är ifyllda. Saknas raden gäller förvalen: läget Ny, ingen spänningsnivå, tomma fält och
+-- kryssrutan av.
+CREATE TABLE IF NOT EXISTS clash_settings (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    mode       TEXT    NOT NULL DEFAULT 'new' CHECK (mode IN ('excel', 'new')),
+    voltage_kv TEXT    CHECK (voltage_kv IS NULL OR voltage_kv IN ('72.5', '145', '170', '245', '420')),
+    holder_m   TEXT,
+    holder_kg  TEXT,
+    bundle_h_m TEXT,
+    bundle_v_m TEXT,
+    same_swing INTEGER NOT NULL DEFAULT 0 CHECK (same_swing IN (0, 1))
+);
+-- Sammanslagningens indata per rad i Stolptabell efter (pole_after.row_id), skrivna av användaren.
+-- Geometrin är meter relativt FAS2, kedjan per fas. Talen är kanonisk decimaltext, NULL = tomt.
+-- En rad tas bort i samma transaktion som raden i efter tas bort eller töms (pruneClashPoles), och
+-- Kopiera från Stolptabell före… tömmer tabellen. Topplinans Av ligger i line_height_pole.
+CREATE TABLE IF NOT EXISTS clash_pole (
+    row_id    INTEGER PRIMARY KEY CHECK (row_id > 0),
+    chain     TEXT    NOT NULL DEFAULT 'suspension' CHECK (chain IN ('suspension', 'tension')),
+    pole_type TEXT    NOT NULL DEFAULT '',
+    fas1_x    TEXT, fas1_z    TEXT, fas3_x    TEXT, fas3_z    TEXT,
+    top1_x    TEXT, top1_z    TEXT, top2_x    TEXT, top2_z    TEXT,
+    extra_kg  TEXT,
+    chain1_m  TEXT, chain2_m  TEXT, chain3_m  TEXT,
+    chain1_kg TEXT, chain2_kg TEXT, chain3_kg TEXT
+);
+)sql";
+
+// Steg 11 (user_version 10 -> 11): topplinehållarens längd och vikt och kryssrutan "hängkedjan har
+// linans utslag" flyttar från clash_settings till clash_pole, eftersom de gäller per stolpe. De
+// gemensamma värdena kopieras till varje befintlig post, så att inget går förlorat, och kolumnerna
+// tas sedan bort ur clash_settings. ADD COLUMN har ingen CHECK (SQLite prövar den mot gamla rader).
+inline constexpr std::string_view kStep11 = R"sql(
+ALTER TABLE clash_pole ADD COLUMN holder_m TEXT;
+ALTER TABLE clash_pole ADD COLUMN holder_kg TEXT;
+ALTER TABLE clash_pole ADD COLUMN same_swing INTEGER NOT NULL DEFAULT 0;
+UPDATE clash_pole SET
+    holder_m   = (SELECT holder_m FROM clash_settings WHERE id = 1),
+    holder_kg  = (SELECT holder_kg FROM clash_settings WHERE id = 1),
+    same_swing = COALESCE((SELECT same_swing FROM clash_settings WHERE id = 1), 0);
+ALTER TABLE clash_settings DROP COLUMN holder_m;
+ALTER TABLE clash_settings DROP COLUMN holder_kg;
+ALTER TABLE clash_settings DROP COLUMN same_swing;
+)sql";
+
+// Steg 12 (user_version 11 -> 12): egna värden i sammanslagningen. clash_pole får eget Av per fas,
+// eget topplinans Av och kryssrutan "topplinans Av = Av FAS2" (NULL och 0 = länkat, som förut), och
+// clash_span har egna linhöjder per spann på de två radernas id (som line_height_span). Inget
+// befintligt data rörs: topplinans Av i line_height_pole står kvar och blir det länkade värdet.
+inline constexpr std::string_view kStep12 = R"sql(
+ALTER TABLE clash_pole ADD COLUMN av1_m TEXT;
+ALTER TABLE clash_pole ADD COLUMN av2_m TEXT;
+ALTER TABLE clash_pole ADD COLUMN av3_m TEXT;
+ALTER TABLE clash_pole ADD COLUMN top_av_m TEXT;
+ALTER TABLE clash_pole ADD COLUMN top_av_fas2 INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS clash_span (
+    row_a     INTEGER NOT NULL CHECK (row_a > 0),
+    row_b     INTEGER NOT NULL,
+    phase_h_m TEXT,
+    top_h_m   TEXT,
+    PRIMARY KEY (row_a, row_b),
+    CHECK (row_a < row_b)
+) WITHOUT ROWID;
+)sql";
+
 } // namespace kalkyl::projectdb::dev

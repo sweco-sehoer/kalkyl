@@ -2340,6 +2340,162 @@ Result<void> pruneLineHeights(db::Database& d)
     return {};
 }
 
+// Läser per stolpe-indatat ur clash_pole i row_id-ordning. NULL blir tom text, och en okänd kedja
+// i filen ger Invalid.
+Result<std::vector<clashcalc::StoredPole>> readClashPoles(db::Database& d)
+{
+    auto stmt = prepared(d, R"sql(
+SELECT row_id, chain, pole_type, fas1_x, fas1_z, fas3_x, fas3_z, top1_x, top1_z, top2_x, top2_z,
+       extra_kg, chain1_m, chain2_m, chain3_m, chain1_kg, chain2_kg, chain3_kg,
+       holder_m, holder_kg, same_swing, av1_m, av2_m, av3_m, top_av_m, top_av_fas2
+  FROM clash_pole ORDER BY row_id
+)sql",
+                         {});
+    if (!stmt)
+        return stmt.error();
+    std::vector<clashcalc::StoredPole> poles;
+    while (true) {
+        auto step = stmt.value().step();
+        if (!step)
+            return step.error();
+        if (!step.value())
+            break;
+        const db::Statement& s = stmt.value();
+        clashcalc::StoredPole pole;
+        pole.rowId = s.integer(0);
+        const std::string chain = s.text(1);
+        if (chain == "suspension")
+            pole.chain = clashcalc::Chain::Suspension;
+        else if (chain == "tension")
+            pole.chain = clashcalc::Chain::Tension;
+        else
+            return makeError(ErrorCode::Invalid, "Sammanslagningens indata i projektfilen är skadad.");
+        pole.poleType = s.text(2);
+        pole.phase1X = s.text(3);
+        pole.phase1Z = s.text(4);
+        pole.phase3X = s.text(5);
+        pole.phase3Z = s.text(6);
+        pole.top1X = s.text(7);
+        pole.top1Z = s.text(8);
+        pole.top2X = s.text(9);
+        pole.top2Z = s.text(10);
+        pole.extraWeightKg = s.text(11);
+        for (int i = 0; i < 3; ++i) {
+            pole.chainLengthM[static_cast<std::size_t>(i)] = s.text(12 + i);
+            pole.chainWeightKg[static_cast<std::size_t>(i)] = s.text(15 + i);
+        }
+        pole.topHolderLengthM = s.text(18);
+        pole.topHolderWeightKg = s.text(19);
+        pole.sameSwingAsConductor = s.integer(20) != 0;
+        for (int i = 0; i < 3; ++i)
+            pole.avM[static_cast<std::size_t>(i)] = s.text(21 + i);
+        pole.topAvM = s.text(24);
+        pole.topAvFromFas2 = s.integer(25) != 0;
+        poles.push_back(std::move(pole));
+    }
+    return poles;
+}
+
+// Läser sammanslagningens egna linhöjder ur clash_span i nyckelordning. NULL blir tom text.
+Result<std::vector<clashcalc::StoredSpan>> readClashSpans(db::Database& d)
+{
+    auto stmt = prepared(d, "SELECT row_a, row_b, phase_h_m, top_h_m FROM clash_span ORDER BY row_a, row_b", {});
+    if (!stmt)
+        return stmt.error();
+    std::vector<clashcalc::StoredSpan> spans;
+    while (true) {
+        auto step = stmt.value().step();
+        if (!step)
+            return step.error();
+        if (!step.value())
+            break;
+        const db::Statement& s = stmt.value();
+        clashcalc::StoredSpan span;
+        span.key = {s.integer(0), s.integer(1)};
+        span.phaseHeightM = s.text(2);
+        span.topHeightM = s.text(3);
+        spans.push_back(std::move(span));
+    }
+    return spans;
+}
+
+// Håller clash_span lika med raderna i Stolptabell efter: spann som clashcalc::keptSpans inte
+// behåller (raderna är inte längre grannar) tas bort. Kvarvarande poster skrivs aldrig om.
+Result<void> pruneClashSpans(db::Database& d)
+{
+    auto rows = readPoles(d, Stage::After);
+    if (!rows)
+        return rows.error();
+    auto stored = readClashSpans(d);
+    if (!stored)
+        return stored.error();
+    const std::vector<clashcalc::StoredSpan> kept = clashcalc::keptSpans(stored.value(), rows.value());
+    for (const clashcalc::StoredSpan& span : stored.value()) {
+        const bool stays = std::any_of(kept.begin(), kept.end(),
+                                       [&](const clashcalc::StoredSpan& k) { return k.key == span.key; });
+        if (stays)
+            continue;
+        if (auto r = run(d, "DELETE FROM clash_span WHERE row_a = ?1 AND row_b = ?2", {span.key.a, span.key.b});
+            !r)
+            return r;
+    }
+    return {};
+}
+
+// Håller clash_pole lika med raderna i Stolptabell efter: posterna som clashcalc::keptPoles inte
+// behåller (raden är borta eller helt tom) tas bort. Kvarvarande poster skrivs aldrig om.
+Result<void> pruneClashPoles(db::Database& d)
+{
+    auto rows = readPoles(d, Stage::After);
+    if (!rows)
+        return rows.error();
+    auto stored = readClashPoles(d);
+    if (!stored)
+        return stored.error();
+    const std::vector<clashcalc::StoredPole> kept = clashcalc::keptPoles(stored.value(), rows.value());
+    for (const clashcalc::StoredPole& pole : stored.value()) {
+        const bool stays = std::any_of(kept.begin(), kept.end(), [&](const clashcalc::StoredPole& k) {
+            return k.rowId == pole.rowId;
+        });
+        if (stays)
+            continue;
+        if (auto r = run(d, "DELETE FROM clash_pole WHERE row_id = ?1", {pole.rowId}); !r)
+            return r;
+    }
+    return {};
+}
+
+// Texten som SQL-värde: tom text blir NULL.
+Arg textOrNull(const std::string& text)
+{
+    return text.empty() ? Arg{nullptr} : Arg{std::string_view(text)};
+}
+
+// Sant när texten är kanonisk decimaltext enligt fältets regel (eller tom).
+bool isAcceptedValue(clashcalc::Field field, const std::string& text)
+{
+    return clashcalc::acceptValue(field, text) == std::optional<std::string>(text);
+}
+
+// Sant när alla tal i posten är kanonisk decimaltext enligt sina regler (tomma fält är tillåtna).
+bool poleValuesValid(const clashcalc::StoredPole& pole)
+{
+    using clashcalc::Field;
+    if (!isAcceptedValue(Field::PhaseX, pole.phase1X) || !isAcceptedValue(Field::PhaseZ, pole.phase1Z) ||
+        !isAcceptedValue(Field::PhaseX, pole.phase3X) || !isAcceptedValue(Field::PhaseZ, pole.phase3Z) ||
+        !isAcceptedValue(Field::TopX, pole.top1X) || !isAcceptedValue(Field::TopZ, pole.top1Z) ||
+        !isAcceptedValue(Field::TopX, pole.top2X) || !isAcceptedValue(Field::TopZ, pole.top2Z) ||
+        !isAcceptedValue(Field::ExtraWeight, pole.extraWeightKg) ||
+        !isAcceptedValue(Field::HolderLength, pole.topHolderLengthM) ||
+        !isAcceptedValue(Field::HolderWeight, pole.topHolderWeightKg) || !isAcceptedValue(Field::Av, pole.topAvM))
+        return false;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (!isAcceptedValue(Field::ChainLength, pole.chainLengthM[i]) ||
+            !isAcceptedValue(Field::ChainWeight, pole.chainWeightKg[i]) || !isAcceptedValue(Field::Av, pole.avM[i]))
+            return false;
+    return true;
+}
+
 } // namespace
 
 // Ersätter hela stolptabellen för skedet i en transaktion. Talen valideras först, och en tom rad
@@ -2357,6 +2513,10 @@ Result<void> setPoles(ProjectDb& p, Stage stage, const std::vector<poletable::Po
             return w;
         if (stage == Stage::After) {
             if (auto pruned = pruneLineHeights(d); !pruned)
+                return pruned;
+            if (auto pruned = pruneClashPoles(d); !pruned)
+                return pruned;
+            if (auto pruned = pruneClashSpans(d); !pruned)
                 return pruned;
         }
         return syncAutoCalcs(d, platform::nowUtcIso());
@@ -2410,7 +2570,8 @@ ON CONFLICT(stage) DO UPDATE SET
 }
 
 // Gör Stolptabell efter till en kopia av före: raderna (Av i alla tre faserna, id = position + 1),
-// sträckorna och läget. Det som fanns i efter försvinner, linhöjderna med, och de automatiska
+// sträckorna och läget. Det som fanns i efter försvinner, linhöjderna och sammanslagningens indata per
+// stolpe med (clash_settings står kvar), och de automatiska
 // beräkningarna synkas i samma transaktion. Koordinat Z FAS2 blir tom, eftersom före saknar den.
 Result<void> copyBeforeToAfter(ProjectDb& p)
 {
@@ -2428,6 +2589,10 @@ SELECT position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av, av, p
         if (auto r = run(d, "DELETE FROM line_height_span", {}); !r)
             return r;
         if (auto r = run(d, "DELETE FROM line_height_pole", {}); !r)
+            return r;
+        if (auto r = run(d, "DELETE FROM clash_pole", {}); !r)
+            return r;
+        if (auto r = run(d, "DELETE FROM clash_span", {}); !r)
             return r;
         if (auto r = run(d, "DELETE FROM auto_mode WHERE stage = 'after'", {}); !r)
             return r;
@@ -2782,6 +2947,177 @@ ON CONFLICT(row_id) DO UPDATE SET top_av = excluded.top_av
 )sql",
                    {row, std::string_view(value)});
     });
+}
+
+// Läser den gemensamma raden. Utan rad i clash_settings gäller förvalen i StoredSettings.
+Result<clashcalc::StoredSettings> clashSettings(ProjectDb& p)
+{
+    auto stmt = prepared(p.local(), R"sql(
+SELECT mode, voltage_kv, bundle_h_m, bundle_v_m
+  FROM clash_settings WHERE id = 1
+)sql",
+                         {});
+    if (!stmt)
+        return stmt.error();
+    auto step = stmt.value().step();
+    if (!step)
+        return step.error();
+    clashcalc::StoredSettings settings;
+    if (!step.value())
+        return settings;
+    const db::Statement& s = stmt.value();
+    const std::string mode = s.text(0);
+    if (mode == "excel")
+        settings.mode = clashcalc::CalcMode::Excel;
+    else if (mode == "new")
+        settings.mode = clashcalc::CalcMode::New;
+    else
+        return makeError(ErrorCode::Invalid, "Sammanslagningens indata i projektfilen är skadad.");
+    settings.voltageKv = s.text(1);
+    settings.bundleHorizontalM = s.text(2);
+    settings.bundleVerticalM = s.text(3);
+    return settings;
+}
+
+// Skriver hela raden (id = 1). Talen och spänningsnivån kontrolleras före allt annat, och en tom
+// text sparas som NULL.
+Result<void> setClashSettings(ProjectDb& p, const clashcalc::StoredSettings& s)
+{
+    return write(p, [&](db::Database& d) -> Result<void> {
+        using clashcalc::Field;
+        static constexpr std::array<std::string_view, 5> kVoltages = {"72.5", "145", "170", "245", "420"};
+        if (!s.voltageKv.empty() &&
+            std::find(kVoltages.begin(), kVoltages.end(), std::string_view(s.voltageKv)) == kVoltages.end())
+            return makeError(ErrorCode::Invalid, "Spänningsnivån är ogiltig.");
+        if (!isAcceptedValue(Field::BundleDistance, s.bundleHorizontalM) ||
+            !isAcceptedValue(Field::BundleDistance, s.bundleVerticalM))
+            return makeError(ErrorCode::Invalid, "Sammanslagningens indata har ett ogiltigt tal.");
+        return run(d, R"sql(
+INSERT OR REPLACE INTO clash_settings(id, mode, voltage_kv, bundle_h_m, bundle_v_m)
+VALUES(1, ?1, ?2, ?3, ?4)
+)sql",
+                   {std::string_view(s.mode == clashcalc::CalcMode::Excel ? "excel" : "new"),
+                    textOrNull(s.voltageKv), textOrNull(s.bundleHorizontalM), textOrNull(s.bundleVerticalM)});
+    });
+}
+
+// Läser per stolpe-indatat i row_id-ordning.
+Result<std::vector<clashcalc::StoredPole>> clashPoles(ProjectDb& p)
+{
+    return readClashPoles(p.local());
+}
+
+// Skriver hela posten för en rad i Stolptabell efter. Id och tal kontrolleras först, sedan att
+// raden finns och inte är helt tom. En tom post tar bort raden i clash_pole.
+Result<void> setClashPole(ProjectDb& p, const clashcalc::StoredPole& pole)
+{
+    return write(p, [&](db::Database& d) -> Result<void> {
+        if (pole.rowId <= 0)
+            return makeError(ErrorCode::Invalid, "Raden för sammanslagningens indata är ogiltig.");
+        if (!poleValuesValid(pole))
+            return makeError(ErrorCode::Invalid, "Sammanslagningens indata har ett ogiltigt tal.");
+        auto rows = readPoles(d, Stage::After);
+        if (!rows)
+            return rows.error();
+        const auto at = std::find_if(rows.value().begin(), rows.value().end(),
+                                     [&](const poletable::PoleRow& r) { return r.id == pole.rowId; });
+        if (at == rows.value().end() || poletable::isEmptyRow(*at))
+            return makeError(ErrorCode::NotFound, "Raden finns inte längre i Stolptabell efter.");
+        if (clashcalc::isEmptyPole(pole))
+            return run(d, "DELETE FROM clash_pole WHERE row_id = ?1", {pole.rowId});
+        return run(d, R"sql(
+INSERT OR REPLACE INTO clash_pole(row_id, chain, pole_type, fas1_x, fas1_z, fas3_x, fas3_z,
+                                  top1_x, top1_z, top2_x, top2_z, extra_kg,
+                                  chain1_m, chain2_m, chain3_m, chain1_kg, chain2_kg, chain3_kg,
+                                  holder_m, holder_kg, same_swing, av1_m, av2_m, av3_m, top_av_m, top_av_fas2)
+VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+       ?22, ?23, ?24, ?25, ?26)
+)sql",
+                   {pole.rowId,
+                    std::string_view(pole.chain == clashcalc::Chain::Tension ? "tension" : "suspension"),
+                    std::string_view(pole.poleType), textOrNull(pole.phase1X), textOrNull(pole.phase1Z),
+                    textOrNull(pole.phase3X), textOrNull(pole.phase3Z), textOrNull(pole.top1X),
+                    textOrNull(pole.top1Z), textOrNull(pole.top2X), textOrNull(pole.top2Z),
+                    textOrNull(pole.extraWeightKg), textOrNull(pole.chainLengthM[0]),
+                    textOrNull(pole.chainLengthM[1]), textOrNull(pole.chainLengthM[2]),
+                    textOrNull(pole.chainWeightKg[0]), textOrNull(pole.chainWeightKg[1]),
+                    textOrNull(pole.chainWeightKg[2]), textOrNull(pole.topHolderLengthM),
+                    textOrNull(pole.topHolderWeightKg), std::int64_t{pole.sameSwingAsConductor ? 1 : 0},
+                    textOrNull(pole.avM[0]), textOrNull(pole.avM[1]), textOrNull(pole.avM[2]),
+                    textOrNull(pole.topAvM), std::int64_t{pole.topAvFromFas2 ? 1 : 0}});
+    });
+}
+
+// Sammanslagningens egna linhöjder per spann, i nyckelordning.
+Result<std::vector<clashcalc::StoredSpan>> clashSpans(ProjectDb& p)
+{
+    return readClashSpans(p.local());
+}
+
+// Skriver spannets egna linhöjder. Spannet måste vara två grannrader i Stolptabell efter, och ett
+// spann utan värden tas bort.
+Result<void> setClashSpan(ProjectDb& p, const clashcalc::StoredSpan& span)
+{
+    return write(p, [&](db::Database& d) -> Result<void> {
+        if (!lineheight::isValidKey(span.key))
+            return makeError(ErrorCode::Invalid, "Spannet för sammanslagningens linhöjd är ogiltigt.");
+        if (!isAcceptedValue(clashcalc::Field::LineHeight, span.phaseHeightM) ||
+            !isAcceptedValue(clashcalc::Field::LineHeight, span.topHeightM))
+            return makeError(ErrorCode::Invalid, "Linhöjden är inget giltigt tal.");
+        auto rows = readPoles(d, Stage::After);
+        if (!rows)
+            return rows.error();
+        const std::vector<lineheight::SpanKey> spans = lineheight::afterSpans(rows.value());
+        if (std::find(spans.begin(), spans.end(), span.key) == spans.end())
+            return makeError(ErrorCode::NotFound, "Spannet finns inte längre i Stolptabell efter.");
+        if (clashcalc::isEmptySpan(span))
+            return run(d, "DELETE FROM clash_span WHERE row_a = ?1 AND row_b = ?2", {span.key.a, span.key.b});
+        return run(d, R"sql(
+INSERT OR REPLACE INTO clash_span(row_a, row_b, phase_h_m, top_h_m) VALUES(?1, ?2, ?3, ?4)
+)sql",
+                   {span.key.a, span.key.b, textOrNull(span.phaseHeightM), textOrNull(span.topHeightM)});
+    });
+}
+
+// Löser upp faslinan och topplinorna efter ombyggnad som en kopplad linberäkning och läser
+// konfigurationen. Topplina vänster utan lina ger ingen topplina, och höger Samma eller tom ger
+// top2 = top1. missing har upplösningens Missing-texter, var och en en gång.
+clashcalc::DocLines clashLines(const DocLineSources& docs)
+{
+    clashcalc::DocLines out;
+    const auto collect = [&](const ResolvedLineInput& resolved) {
+        for (const linecalc::LineIssue& issue : resolved.issues) {
+            if (issue.kind != linecalc::LineIssueKind::Missing)
+                continue;
+            if (std::find(out.missing.begin(), out.missing.end(), issue.message) == out.missing.end())
+                out.missing.push_back(issue.message);
+        }
+    };
+    const auto resolve = [&](Wire wire) {
+        ResolvedLineInput resolved =
+            resolveLineInput(linecalc::newLineInput(), lineCalcDocKey(wire, Stage::After), docs);
+        collect(resolved);
+        return resolved.input;
+    };
+
+    out.phase = resolve(Wire::Phase);
+    if (!docText(docs, kTopLeftConductorKey).empty()) {
+        out.top1 = resolve(Wire::TopLeft);
+        const std::string right = docText(docs, kTopRightConductorKey);
+        if (right.empty() || right == kSameConductor)
+            out.top2 = out.top1;
+        else
+            out.top2 = resolve(Wire::TopRight);
+    }
+
+    const std::string configuration = docText(docs, "configuration");
+    if (configuration == "Singel")
+        out.bundle = clashcalc::Bundle::Simplex;
+    else if (configuration == "Duplex")
+        out.bundle = clashcalc::Bundle::Duplex;
+    else if (configuration == "Triplex")
+        out.bundle = clashcalc::Bundle::Triplex;
+    return out;
 }
 
 } // namespace kalkyl::projectdb

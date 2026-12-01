@@ -9,6 +9,7 @@
 
 #include "anCalc/normal_span.h"
 #include "autoMode/auto_mode.h"
+#include "clashCalc/clash_input.h"
 #include "conductor/conductor.h"
 #include "core/result.h"
 #include "lineCalc/line_calc.h"
@@ -201,7 +202,8 @@ core::Result<std::vector<poletable::PoleRow>> poles(ProjectDb& p, Stage stage);
 // Ersätter hela stolptabellen för skedet i EN transaktion med poletable::rowsToSave(rows): tomma
 // rader mitt i sparas, tomma rader sist inte. Positionerna blir 0, 1, 2 ... Talen ska vara
 // kanonisk decimaltext (poletable::acceptField). I efter får rader utan id ett
-// (poletable::assignRowIds), och linhöjderna som inte längre hör till raderna tas bort. De
+// (poletable::assignRowIds), och linhöjderna och sammanslagningens poster som inte längre hör till
+// raderna tas bort. De
 // automatiska beräkningarna följer med i samma transaktion. Koordinat Z FAS2 sparas bara i
 // efter. Fel: AccessDenied, Invalid ("Stolptabell före har ett ogiltigt tal på rad <n> i
 // kolumnen <namn>." respektive "Stolptabell efter …"), Sql.
@@ -226,7 +228,8 @@ core::Result<AutoSettings> autoSettings(ProjectDb& p, Stage stage);
 core::Result<void> setAutoSettings(ProjectDb& p, Stage stage, const AutoSettings& s);
 // Stolptabell efter blir en kopia av Stolptabell före: alla rader, sträckorna och läget, i EN
 // transaktion med de automatiska beräkningarna. Det som fanns i efter försvinner. Raderna i efter
-// får nya id (position + 1), och alla linhöjder tas bort.
+// får nya id (position + 1), och alla linhöjder och all sammanslagningens indata per stolpe tas bort
+// (den gemensamma inställningen står kvar).
 // Fel: AccessDenied, Sql.
 core::Result<void> copyBeforeToAfter(ProjectDb& p);
 
@@ -260,5 +263,29 @@ core::Result<void> setSpanHeight(ProjectDb& p, const lineheight::SpanKey& span, 
 // text tar bort värdet. Fel: AccessDenied, Invalid för id <= 0 eller ogiltigt tal, och NotFound
 // för en rad som inte finns eller är helt tom.
 core::Result<void> setTopAv(ProjectDb& p, std::int64_t row, const std::string& value);
+
+// Sammanslagningens gemensamma indata. Utan rad: förvalen i StoredSettings. Fel: Sql.
+core::Result<clashcalc::StoredSettings> clashSettings(ProjectDb& p);
+// Skriver hela raden. Fel: AccessDenied, Invalid (ogiltigt tal eller spänningsnivå), Sql.
+core::Result<void> setClashSettings(ProjectDb& p, const clashcalc::StoredSettings& s);
+
+// Per stolpe-indatat för raderna i Stolptabell efter, i row_id-ordning. Fel: Sql.
+core::Result<std::vector<clashcalc::StoredPole>> clashPoles(ProjectDb& p);
+// Skriver hela posten för raden pole.rowId; en tom post (clashcalc::isEmptyPole) tas bort.
+// Fel: AccessDenied, Invalid (id <= 0, ogiltigt tal), NotFound (raden finns inte i efter eller är
+// helt tom: "Raden finns inte längre i Stolptabell efter."), Sql.
+core::Result<void> setClashPole(ProjectDb& p, const clashcalc::StoredPole& pole);
+
+// Sammanslagningens egna linhöjder per spann (clash_span), i nyckelordning. Fel: Sql.
+core::Result<std::vector<clashcalc::StoredSpan>> clashSpans(ProjectDb& p);
+// Skriver spannets egna linhöjder; ett spann utan värden (clashcalc::isEmptySpan) tas bort.
+// Fel: AccessDenied, Invalid (ogiltig nyckel eller ogiltigt tal), NotFound (spannet är inte två
+// grannrader i Stolptabell efter: "Spannet finns inte längre i Stolptabell efter."), Sql.
+core::Result<void> setClashSpan(ProjectDb& p, const clashcalc::StoredSpan& span);
+
+// Linorna för sammanslagningen ur Dokumentation: faslinan, topplina vänster och höger upplösta med
+// resolveLineInput(newLineInput(), lineCalcDocKey(wire, Stage::After), docs), och konfigurationen.
+// Topplina vänster tom ger ingen topplina, och höger Samma eller tom ger top2 = top1. Ren.
+clashcalc::DocLines clashLines(const DocLineSources& docs);
 
 } // namespace kalkyl::projectdb

@@ -604,6 +604,678 @@ void MainWindow::initializeComponent()
     lcLista.setHeaderLines(2);
     lcLista.setColumns({{.text = "Lina", .width = 260}, {.text = "Indata", .width = 100}, {.text = "Läge", .width = 60}, {.text = "aₙ\nm", .width = 70, .align = glaze::Align::Right}, {.text = "σ₀\nMPa", .width = 70, .align = glaze::Align::Right}, {.text = "T₀\n°C", .width = 60, .align = glaze::Align::Right}, {.text = "Min / max\n°C", .width = 90, .align = glaze::Align::Right}, {.text = "Mall\nlastfall 15", .width = 80, .align = glaze::Align::Right}, {.text = "Högsta utnyttj.\n%", .width = 110, .align = glaze::Align::Right}, {.text = "Dokumentation", .width = 170}, {.text = "Anteckning", .width = 200, .sizing = glaze::ColumnSizing::Autosize}});
 
+    smslSida.name = "smslSida";
+    smslSida.setText("Sammanslagning");
+
+    smslPanel.name = "smslPanel";
+    smslPanel.dock = glaze::Dock::Fill;
+
+    smslTopPanel.name = "smslTopPanel";
+    smslTopPanel.dock = glaze::Dock::Top;
+    smslTopPanel.height = 268;
+
+    smslSpannPanel.name = "smslSpannPanel";
+    smslSpannPanel.dock = glaze::Dock::Bottom;
+    smslSpannPanel.height = 176;
+
+    smslStolpPanel.name = "smslStolpPanel";
+    smslStolpPanel.dock = glaze::Dock::Left;
+    smslStolpPanel.width = 372;
+
+    smslFormPanel.name = "smslFormPanel";
+    smslFormPanel.dock = glaze::Dock::Fill;
+
+    smslRubrik.name = "smslRubrik";
+    smslRubrik.setText("Sammanslagning efter ombyggnad");
+    smslRubrik.setRole(glaze::Label::Role::Heading);
+    smslRubrik.x = 16;
+    smslRubrik.y = 8;
+
+    smslBeraknaBtn.name = "smslBeraknaBtn";
+    smslBeraknaBtn.setText("Beräkna");
+    smslBeraknaBtn.setImg(glaze::stockIcon(glaze::StockIcon::Refresh));
+    smslBeraknaBtn.setToolTip("Räknar alla spann som är med direkt och visar om de är godkända.");
+    smslBeraknaBtn.anchorLeft = {"smslRubrik", 16};
+    smslBeraknaBtn.y = 10;
+
+    smslNyRadio.name = "smslNyRadio";
+    smslNyRadio.setText("Ny");
+    smslNyRadio.setGroup("smslLage");
+    smslNyRadio.setChecked(true);
+    smslNyRadio.setToolTip("Ny rättar felen i Excel-arket, räknar vind på isolatorkedjan och mäter det exakta minsta avståndet. Excel räknar som arket.");
+    smslNyRadio.anchorLeft = {"smslBeraknaBtn", 24};
+    smslNyRadio.y = 12;
+
+    smslExcelRadio.name = "smslExcelRadio";
+    smslExcelRadio.setText("Excel");
+    smslExcelRadio.setGroup("smslLage");
+    smslExcelRadio.setToolTip("Ny rättar felen i Excel-arket, räknar vind på isolatorkedjan och mäter det exakta minsta avståndet. Excel räknar som arket.");
+    smslExcelRadio.anchorLeft = {"smslNyRadio", 16};
+    smslExcelRadio.y = 12;
+
+    smslLageInfoBtn.name = "smslLageInfoBtn";
+    smslLageInfoBtn.setImg(glaze::stockIcon(glaze::StockIcon::Information));
+    smslLageInfoBtn.setToolTip("Avstegen från Excel-arket");
+    smslLageInfoBtn.anchorLeft = {"smslExcelRadio", 8};
+    smslLageInfoBtn.y = 10;
+
+    smslStatus.name = "smslStatus";
+    smslStatus.setElide(true);
+    smslStatus.anchors = {true, true, true, false};
+    smslStatus.anchorLeft = {"smslLageInfoBtn", 16};
+    smslStatus.y = 12;
+    smslStatus.right = 16;
+
+    smslInfo.name = "smslInfo";
+    smslInfo.setText("Avstånd fas–fas och fas–topp per spann enligt Sammanslagning.xlsm (SS-EN 50341-2-18, 5.8/SE.3). Stolparna är de förändrade ±2 i Stolptabell efter. Ett spann räknas när båda stolparna är ifyllda. Geometrin anges i meter relativt FAS2:s kedjeinfästning, X åt höger i tabellens riktning och Z uppåt.");
+    smslInfo.setRole(glaze::Label::Role::Dim);
+    smslInfo.setWrap(true);
+    smslInfo.anchors = {true, true, true, false};
+    smslInfo.x = 16;
+    smslInfo.anchorTop = {"smslRubrik", 6};
+    smslInfo.right = 16;
+
+    smslGemGrp.name = "smslGemGrp";
+    smslGemGrp.setText("Gemensamt");
+    smslGemGrp.anchors = {true, true, true, false};
+    smslGemGrp.x = 16;
+    smslGemGrp.anchorTop = {"smslInfo", 8};
+    smslGemGrp.right = 16;
+
+    smslUmLbl.name = "smslUmLbl";
+    smslUmLbl.setText("Spänningsnivå");
+    smslUmLbl.width = 96;
+    smslUmLbl.x = 0;
+    smslUmLbl.y = 4;
+
+    smslUmDrop.name = "smslUmDrop";
+    smslUmDrop.setItems({"72,5 kV", "145 kV", "170 kV", "245 kV", "420 kV"});
+    smslUmDrop.setSelectedIndex(-1);
+    smslUmDrop.setToolTip("Um, den högsta spänningen för utrustningen. Kraven är 0,007 · Um för fas–fas och 0,006 · Um för fas–topp.");
+    smslUmDrop.width = 110;
+    smslUmDrop.x = 104;
+    smslUmDrop.y = 0;
+
+    smslKravLbl.name = "smslKravLbl";
+    smslKravLbl.setRole(glaze::Label::Role::Dim);
+    smslKravLbl.anchorLeft = {"smslUmDrop", 16};
+    smslKravLbl.y = 4;
+
+    smslKonfLbl.name = "smslKonfLbl";
+    smslKonfLbl.anchorLeft = {"smslKravLbl", 32};
+    smslKonfLbl.y = 4;
+
+    smslPlexHLbl.name = "smslPlexHLbl";
+    smslPlexHLbl.setText("Horisontellt avstånd, kedjecentrum till linhållare (m)");
+    smslPlexHLbl.width = 340;
+    smslPlexHLbl.x = 0;
+    smslPlexHLbl.anchorTop = {"smslUmDrop", 10};
+
+    smslPlexH.name = "smslPlexH";
+    smslPlexH.setToolTip("Faskonfigurationens horisontella avstånd i meter. Tomt fält använder arkets förval.");
+    smslPlexH.width = 70;
+    smslPlexH.x = 348;
+    smslPlexH.anchorTop = {"smslUmDrop", 6};
+
+    smslPlexVLbl.name = "smslPlexVLbl";
+    smslPlexVLbl.setText("Vertikalt avstånd, nedre lina till övre lina (m)");
+    smslPlexVLbl.width = 300;
+    smslPlexVLbl.anchorLeft = {"smslPlexH", 24};
+    smslPlexVLbl.anchorTop = {"smslUmDrop", 10};
+
+    smslPlexV.name = "smslPlexV";
+    smslPlexV.setToolTip("Faskonfigurationens vertikala avstånd i meter. Tomt fält använder arkets förval.");
+    smslPlexV.width = 70;
+    smslPlexV.anchorLeft = {"smslPlexVLbl", 8};
+    smslPlexV.anchorTop = {"smslUmDrop", 6};
+
+    smslLinorLbl.name = "smslLinorLbl";
+    smslLinorLbl.setRole(glaze::Label::Role::Dim);
+    smslLinorLbl.setWrap(true);
+    smslLinorLbl.anchors = {true, true, true, false};
+    smslLinorLbl.x = 0;
+    smslLinorLbl.anchorTop = {"smslPlexH", 8};
+    smslLinorLbl.right = 0;
+
+    smslStolpRubrik.name = "smslStolpRubrik";
+    smslStolpRubrik.setText("Stolpar (förändrade ±2)");
+    smslStolpRubrik.setRole(glaze::Label::Role::Heading);
+    smslStolpRubrik.x = 16;
+    smslStolpRubrik.y = 8;
+
+    smslStolpLista.name = "smslStolpLista";
+    smslStolpLista.anchors = {true, true, true, true};
+    smslStolpLista.x = 16;
+    smslStolpLista.anchorTop = {"smslStolpRubrik", 8};
+    smslStolpLista.right = 8;
+    smslStolpLista.bottom = 8;
+    smslStolpLista.addColumn("Stolpnr", 90);
+    smslStolpLista.addColumn("Kedja", 60);
+    smslStolpLista.addColumn("Typ", 70);
+    smslStolpLista.addColumn("Status", 120, glaze::Align::Left, std::nullopt, glaze::ColumnSizing::Autosize);
+
+    smslStolpGrp.name = "smslStolpGrp";
+    smslStolpGrp.setText("Stolpe");
+    smslStolpGrp.anchors = {true, true, true, false};
+    smslStolpGrp.x = 8;
+    smslStolpGrp.y = 8;
+    smslStolpGrp.right = 16;
+
+    smslGeoGrp.name = "smslGeoGrp";
+    smslGeoGrp.setText("Geometri (m, relativt FAS2)");
+    smslGeoGrp.width = 360;
+    smslGeoGrp.x = 0;
+    smslGeoGrp.y = 0;
+
+    smslGeoXLbl.name = "smslGeoXLbl";
+    smslGeoXLbl.setText("X");
+    smslGeoXLbl.setRole(glaze::Label::Role::Dim);
+    smslGeoXLbl.x = 158;
+    smslGeoXLbl.y = 0;
+
+    smslGeoZLbl.name = "smslGeoZLbl";
+    smslGeoZLbl.setText("Z");
+    smslGeoZLbl.setRole(glaze::Label::Role::Dim);
+    smslGeoZLbl.x = 246;
+    smslGeoZLbl.y = 0;
+
+    smslF1Lbl.name = "smslF1Lbl";
+    smslF1Lbl.setText("FAS1 kedjeinfästning");
+    smslF1Lbl.width = 150;
+    smslF1Lbl.x = 0;
+    smslF1Lbl.anchorTop = {"smslGeoXLbl", 8};
+
+    smslF1X.name = "smslF1X";
+    smslF1X.setToolTip("Avstånd från FAS2 längs bisektrisen i meter. Plus åt höger i Stolptabell efters riktning.");
+    smslF1X.width = 80;
+    smslF1X.x = 158;
+    smslF1X.anchorTop = {"smslGeoXLbl", 4};
+
+    smslF1Z.name = "smslF1Z";
+    smslF1Z.setToolTip("Höjd över FAS2:s kedjeinfästning i meter.");
+    smslF1Z.width = 80;
+    smslF1Z.anchorLeft = {"smslF1X", 8};
+    smslF1Z.anchorTop = {"smslGeoXLbl", 4};
+
+    smslF3Lbl.name = "smslF3Lbl";
+    smslF3Lbl.setText("FAS3 kedjeinfästning");
+    smslF3Lbl.width = 150;
+    smslF3Lbl.x = 0;
+    smslF3Lbl.anchorTop = {"smslF1X", 10};
+
+    smslF3X.name = "smslF3X";
+    smslF3X.setToolTip("Avstånd från FAS2 längs bisektrisen i meter. Plus åt höger i Stolptabell efters riktning.");
+    smslF3X.width = 80;
+    smslF3X.x = 158;
+    smslF3X.anchorTop = {"smslF1X", 6};
+
+    smslF3Z.name = "smslF3Z";
+    smslF3Z.setToolTip("Höjd över FAS2:s kedjeinfästning i meter.");
+    smslF3Z.width = 80;
+    smslF3Z.anchorLeft = {"smslF3X", 8};
+    smslF3Z.anchorTop = {"smslF1X", 6};
+
+    smslT1Lbl.name = "smslT1Lbl";
+    smslT1Lbl.setText("TOPP1 infästning");
+    smslT1Lbl.setToolTip("Hör till Topplina vänster i Dokumentation.");
+    smslT1Lbl.width = 150;
+    smslT1Lbl.x = 0;
+    smslT1Lbl.anchorTop = {"smslF3X", 10};
+
+    smslT1X.name = "smslT1X";
+    smslT1X.setToolTip("Hör till Topplina vänster i Dokumentation. Avstånd från FAS2 längs bisektrisen i meter, plus åt höger.");
+    smslT1X.width = 80;
+    smslT1X.x = 158;
+    smslT1X.anchorTop = {"smslF3X", 6};
+
+    smslT1Z.name = "smslT1Z";
+    smslT1Z.setToolTip("Hör till Topplina vänster i Dokumentation. Höjd över FAS2:s kedjeinfästning i meter.");
+    smslT1Z.width = 80;
+    smslT1Z.anchorLeft = {"smslT1X", 8};
+    smslT1Z.anchorTop = {"smslF3X", 6};
+
+    smslT2Lbl.name = "smslT2Lbl";
+    smslT2Lbl.setText("TOPP2 infästning");
+    smslT2Lbl.setToolTip("Hör till Topplina höger i Dokumentation, eller vänster när de är samma.");
+    smslT2Lbl.width = 150;
+    smslT2Lbl.x = 0;
+    smslT2Lbl.anchorTop = {"smslT1X", 10};
+
+    smslT2X.name = "smslT2X";
+    smslT2X.setToolTip("Hör till Topplina höger i Dokumentation, eller vänster när de är samma. Avstånd från FAS2 längs bisektrisen i meter, plus åt höger.");
+    smslT2X.width = 80;
+    smslT2X.x = 158;
+    smslT2X.anchorTop = {"smslT1X", 6};
+
+    smslT2Z.name = "smslT2Z";
+    smslT2Z.setToolTip("Hör till Topplina höger i Dokumentation, eller vänster när de är samma. Höjd över FAS2:s kedjeinfästning i meter.");
+    smslT2Z.width = 80;
+    smslT2Z.anchorLeft = {"smslT2X", 8};
+    smslT2Z.anchorTop = {"smslT1X", 6};
+
+    smslIndGrp.name = "smslIndGrp";
+    smslIndGrp.setText("Indata");
+    smslIndGrp.width = 430;
+    smslIndGrp.anchorLeft = {"smslGeoGrp", 16};
+    smslIndGrp.y = 0;
+
+    smslTypLbl.name = "smslTypLbl";
+    smslTypLbl.setText("Stolptyp (valfritt)");
+    smslTypLbl.width = 172;
+    smslTypLbl.x = 0;
+    smslTypLbl.y = 4;
+
+    smslTyp.name = "smslTyp";
+    smslTyp.width = 90;
+    smslTyp.x = 180;
+    smslTyp.y = 0;
+
+    smslSvkLbl.name = "smslSvkLbl";
+    smslSvkLbl.setText("Hämta geometri (SvK)");
+    smslSvkLbl.width = 172;
+    smslSvkLbl.x = 0;
+    smslSvkLbl.anchorTop = {"smslTyp", 10};
+
+    smslSvkDrop.name = "smslSvkDrop";
+    smslSvkDrop.setToolTip("Skriver SvK:s geometri för stolptypen i de åtta geometrifälten.");
+    smslSvkDrop.width = 130;
+    smslSvkDrop.x = 180;
+    smslSvkDrop.anchorTop = {"smslTyp", 6};
+
+    smslHangRadio.name = "smslHangRadio";
+    smslHangRadio.setText("Häng");
+    smslHangRadio.setGroup("smslKedja");
+    smslHangRadio.setChecked(true);
+    smslHangRadio.x = 0;
+    smslHangRadio.anchorTop = {"smslSvkDrop", 10};
+
+    smslSpannRadio.name = "smslSpannRadio";
+    smslSpannRadio.setText("Spänn");
+    smslSpannRadio.setGroup("smslKedja");
+    smslSpannRadio.anchorLeft = {"smslHangRadio", 16};
+    smslSpannRadio.anchorTop = {"smslSvkDrop", 10};
+
+    smslTillsLbl.name = "smslTillsLbl";
+    smslTillsLbl.setText("Tillsatsvikt (kg)");
+    smslTillsLbl.width = 172;
+    smslTillsLbl.x = 0;
+    smslTillsLbl.anchorTop = {"smslHangRadio", 10};
+
+    smslTillsats.name = "smslTillsats";
+    smslTillsats.width = 90;
+    smslTillsats.x = 180;
+    smslTillsats.anchorTop = {"smslHangRadio", 6};
+
+    smslHallareLbl.name = "smslHallareLbl";
+    smslHallareLbl.setText("Topplinehållare, längd (m)");
+    smslHallareLbl.width = 172;
+    smslHallareLbl.x = 0;
+    smslHallareLbl.anchorTop = {"smslTillsats", 10};
+
+    smslHallareLangd.name = "smslHallareLangd";
+    smslHallareLangd.setToolTip("Topplinehållarens längd i meter. Krävs för en hängstolpe med topplina.");
+    smslHallareLangd.width = 90;
+    smslHallareLangd.x = 180;
+    smslHallareLangd.anchorTop = {"smslTillsats", 6};
+
+    smslHallareNot.name = "smslHallareNot";
+    smslHallareNot.setText("Gäller hängstolpar");
+    smslHallareNot.setRole(glaze::Label::Role::Dim);
+    smslHallareNot.anchorLeft = {"smslHallareLangd", 12};
+    smslHallareNot.anchorTop = {"smslTillsats", 10};
+
+    smslHallareViktLbl.name = "smslHallareViktLbl";
+    smslHallareViktLbl.setText("Topplinehållare, vikt (kg)");
+    smslHallareViktLbl.width = 172;
+    smslHallareViktLbl.x = 0;
+    smslHallareViktLbl.anchorTop = {"smslHallareLangd", 10};
+
+    smslHallareVikt.name = "smslHallareVikt";
+    smslHallareVikt.setToolTip("Topplinehållarens vikt i kg. Krävs för en hängstolpe med topplina.");
+    smslHallareVikt.width = 90;
+    smslHallareVikt.x = 180;
+    smslHallareVikt.anchorTop = {"smslHallareLangd", 6};
+
+    smslSammaUtslagChk.name = "smslSammaUtslagChk";
+    smslSammaUtslagChk.setText("Hängkedjan har samma utslag som linan (raklinjestolpe)");
+    smslSammaUtslagChk.setToolTip("Gäller när stolpens brytvinkel är 0: kedjan antas svänga lika mycket som linan.");
+    smslSammaUtslagChk.x = 0;
+    smslSammaUtslagChk.anchorTop = {"smslHallareVikt", 8};
+
+    smslGeoView.name = "smslGeoView";
+    smslGeoView.setBorder(true);
+    smslGeoView.setToolTip("Stolpens geometri i skala, sedd i Stolptabell efters riktning. FAS2 är origo.");
+    smslGeoView.width = 430;
+    smslGeoView.height = 280;
+    smslGeoView.anchorLeft = {"smslGeoGrp", 16};
+    smslGeoView.anchorTop = {"smslIndGrp", 12};
+
+    smslKedjaGrp.name = "smslKedjaGrp";
+    smslKedjaGrp.setText("Isolatorkedja");
+    smslKedjaGrp.width = 360;
+    smslKedjaGrp.x = 0;
+    smslKedjaGrp.anchorTop = {"smslGeoGrp", 12};
+
+    smslKedjaSammaChk.name = "smslKedjaSammaChk";
+    smslKedjaSammaChk.setText("Samma för alla faser");
+    smslKedjaSammaChk.x = 0;
+    smslKedjaSammaChk.y = 0;
+
+    smslKedjaF1Lbl.name = "smslKedjaF1Lbl";
+    smslKedjaF1Lbl.setText("FAS1");
+    smslKedjaF1Lbl.setRole(glaze::Label::Role::Dim);
+    smslKedjaF1Lbl.x = 90;
+    smslKedjaF1Lbl.anchorTop = {"smslKedjaSammaChk", 8};
+
+    smslKedjaF2Lbl.name = "smslKedjaF2Lbl";
+    smslKedjaF2Lbl.setText("FAS2");
+    smslKedjaF2Lbl.setRole(glaze::Label::Role::Dim);
+    smslKedjaF2Lbl.x = 170;
+    smslKedjaF2Lbl.anchorTop = {"smslKedjaSammaChk", 8};
+
+    smslKedjaF3Lbl.name = "smslKedjaF3Lbl";
+    smslKedjaF3Lbl.setText("FAS3");
+    smslKedjaF3Lbl.setRole(glaze::Label::Role::Dim);
+    smslKedjaF3Lbl.x = 250;
+    smslKedjaF3Lbl.anchorTop = {"smslKedjaSammaChk", 8};
+
+    smslKLLbl.name = "smslKLLbl";
+    smslKLLbl.setText("Längd (m)");
+    smslKLLbl.width = 82;
+    smslKLLbl.x = 0;
+    smslKLLbl.anchorTop = {"smslKedjaF1Lbl", 8};
+
+    smslKL1.name = "smslKL1";
+    smslKL1.width = 70;
+    smslKL1.x = 90;
+    smslKL1.anchorTop = {"smslKedjaF1Lbl", 4};
+
+    smslKL2.name = "smslKL2";
+    smslKL2.width = 70;
+    smslKL2.anchorLeft = {"smslKL1", 10};
+    smslKL2.anchorTop = {"smslKedjaF1Lbl", 4};
+
+    smslKL3.name = "smslKL3";
+    smslKL3.width = 70;
+    smslKL3.anchorLeft = {"smslKL2", 10};
+    smslKL3.anchorTop = {"smslKedjaF1Lbl", 4};
+
+    smslKVLbl.name = "smslKVLbl";
+    smslKVLbl.setText("Vikt (kg)");
+    smslKVLbl.width = 82;
+    smslKVLbl.x = 0;
+    smslKVLbl.anchorTop = {"smslKL1", 10};
+
+    smslKV1.name = "smslKV1";
+    smslKV1.width = 70;
+    smslKV1.x = 90;
+    smslKV1.anchorTop = {"smslKL1", 6};
+
+    smslKV2.name = "smslKV2";
+    smslKV2.width = 70;
+    smslKV2.anchorLeft = {"smslKV1", 10};
+    smslKV2.anchorTop = {"smslKL1", 6};
+
+    smslKV3.name = "smslKV3";
+    smslKV3.width = 70;
+    smslKV3.anchorLeft = {"smslKV2", 10};
+    smslKV3.anchorTop = {"smslKL1", 6};
+
+    smslLhGrp.name = "smslLhGrp";
+    smslLhGrp.setText("Linhöjder och Av");
+    smslLhGrp.width = 360;
+    smslLhGrp.x = 0;
+    smslLhGrp.anchorTop = {"smslKedjaGrp", 12};
+
+    smslLhFasLbl.name = "smslLhFasLbl";
+    smslLhFasLbl.setText("Fas (m)");
+    smslLhFasLbl.setRole(glaze::Label::Role::Dim);
+    smslLhFasLbl.x = 166;
+    smslLhFasLbl.y = 0;
+
+    smslLhToppLbl.name = "smslLhToppLbl";
+    smslLhToppLbl.setText("Topp (m)");
+    smslLhToppLbl.setRole(glaze::Label::Role::Dim);
+    smslLhToppLbl.x = 262;
+    smslLhToppLbl.y = 0;
+
+    smslLhS1Lbl.name = "smslLhS1Lbl";
+    smslLhS1Lbl.setText("Spann bakåt");
+    smslLhS1Lbl.width = 140;
+    smslLhS1Lbl.x = 0;
+    smslLhS1Lbl.anchorTop = {"smslLhFasLbl", 8};
+
+    smslLhS1FasIkon.name = "smslLhS1FasIkon";
+    smslLhS1FasIkon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslLhS1FasIkon.setToolTip("Länkat ur fliken Linhöjder.");
+    smslLhS1FasIkon.width = 16;
+    smslLhS1FasIkon.height = 16;
+    smslLhS1FasIkon.x = 146;
+    smslLhS1FasIkon.anchorTop = {"smslLhFasLbl", 8};
+
+    smslLhS1Fas.name = "smslLhS1Fas";
+    smslLhS1Fas.setToolTip("Linhöjd faslina för beräkning av sammanslagning (mittfasen i Linhöjder).");
+    smslLhS1Fas.width = 70;
+    smslLhS1Fas.x = 166;
+    smslLhS1Fas.anchorTop = {"smslLhFasLbl", 4};
+
+    smslLhS1ToppIkon.name = "smslLhS1ToppIkon";
+    smslLhS1ToppIkon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslLhS1ToppIkon.setToolTip("Länkat ur fliken Linhöjder.");
+    smslLhS1ToppIkon.width = 16;
+    smslLhS1ToppIkon.height = 16;
+    smslLhS1ToppIkon.x = 242;
+    smslLhS1ToppIkon.anchorTop = {"smslLhFasLbl", 8};
+
+    smslLhS1Topp.name = "smslLhS1Topp";
+    smslLhS1Topp.setToolTip("Linhöjd för topplinan (topplinan i Linhöjder).");
+    smslLhS1Topp.width = 70;
+    smslLhS1Topp.x = 262;
+    smslLhS1Topp.anchorTop = {"smslLhFasLbl", 4};
+
+    smslLhS2Lbl.name = "smslLhS2Lbl";
+    smslLhS2Lbl.setText("Spann framåt");
+    smslLhS2Lbl.width = 140;
+    smslLhS2Lbl.x = 0;
+    smslLhS2Lbl.anchorTop = {"smslLhS1Fas", 10};
+
+    smslLhS2FasIkon.name = "smslLhS2FasIkon";
+    smslLhS2FasIkon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslLhS2FasIkon.setToolTip("Länkat ur fliken Linhöjder.");
+    smslLhS2FasIkon.width = 16;
+    smslLhS2FasIkon.height = 16;
+    smslLhS2FasIkon.x = 146;
+    smslLhS2FasIkon.anchorTop = {"smslLhS1Fas", 10};
+
+    smslLhS2Fas.name = "smslLhS2Fas";
+    smslLhS2Fas.setToolTip("Linhöjd faslina för beräkning av sammanslagning (mittfasen i Linhöjder).");
+    smslLhS2Fas.width = 70;
+    smslLhS2Fas.x = 166;
+    smslLhS2Fas.anchorTop = {"smslLhS1Fas", 6};
+
+    smslLhS2ToppIkon.name = "smslLhS2ToppIkon";
+    smslLhS2ToppIkon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslLhS2ToppIkon.setToolTip("Länkat ur fliken Linhöjder.");
+    smslLhS2ToppIkon.width = 16;
+    smslLhS2ToppIkon.height = 16;
+    smslLhS2ToppIkon.x = 242;
+    smslLhS2ToppIkon.anchorTop = {"smslLhS1Fas", 10};
+
+    smslLhS2Topp.name = "smslLhS2Topp";
+    smslLhS2Topp.setToolTip("Linhöjd för topplinan (topplinan i Linhöjder).");
+    smslLhS2Topp.width = 70;
+    smslLhS2Topp.x = 262;
+    smslLhS2Topp.anchorTop = {"smslLhS1Fas", 6};
+
+    smslAvF1Lbl.name = "smslAvF1Lbl";
+    smslAvF1Lbl.setText("Av FAS1 (m)");
+    smslAvF1Lbl.width = 140;
+    smslAvF1Lbl.x = 0;
+    smslAvF1Lbl.anchorTop = {"smslLhS2Fas", 18};
+
+    smslAvF1Ikon.name = "smslAvF1Ikon";
+    smslAvF1Ikon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslAvF1Ikon.setToolTip("Länkat ur Stolptabell efter.");
+    smslAvF1Ikon.width = 16;
+    smslAvF1Ikon.height = 16;
+    smslAvF1Ikon.x = 146;
+    smslAvF1Ikon.anchorTop = {"smslLhS2Fas", 18};
+
+    smslAvF1.name = "smslAvF1";
+    smslAvF1.width = 70;
+    smslAvF1.x = 166;
+    smslAvF1.anchorTop = {"smslLhS2Fas", 14};
+
+    smslAvF2Lbl.name = "smslAvF2Lbl";
+    smslAvF2Lbl.setText("Av FAS2 (m)");
+    smslAvF2Lbl.width = 140;
+    smslAvF2Lbl.x = 0;
+    smslAvF2Lbl.anchorTop = {"smslAvF1", 10};
+
+    smslAvF2Ikon.name = "smslAvF2Ikon";
+    smslAvF2Ikon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslAvF2Ikon.setToolTip("Länkat ur Stolptabell efter.");
+    smslAvF2Ikon.width = 16;
+    smslAvF2Ikon.height = 16;
+    smslAvF2Ikon.x = 146;
+    smslAvF2Ikon.anchorTop = {"smslAvF1", 10};
+
+    smslAvF2.name = "smslAvF2";
+    smslAvF2.width = 70;
+    smslAvF2.x = 166;
+    smslAvF2.anchorTop = {"smslAvF1", 6};
+
+    smslAvF3Lbl.name = "smslAvF3Lbl";
+    smslAvF3Lbl.setText("Av FAS3 (m)");
+    smslAvF3Lbl.width = 140;
+    smslAvF3Lbl.x = 0;
+    smslAvF3Lbl.anchorTop = {"smslAvF2", 10};
+
+    smslAvF3Ikon.name = "smslAvF3Ikon";
+    smslAvF3Ikon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslAvF3Ikon.setToolTip("Länkat ur Stolptabell efter.");
+    smslAvF3Ikon.width = 16;
+    smslAvF3Ikon.height = 16;
+    smslAvF3Ikon.x = 146;
+    smslAvF3Ikon.anchorTop = {"smslAvF2", 10};
+
+    smslAvF3.name = "smslAvF3";
+    smslAvF3.width = 70;
+    smslAvF3.x = 166;
+    smslAvF3.anchorTop = {"smslAvF2", 6};
+
+    smslTopAvLbl.name = "smslTopAvLbl";
+    smslTopAvLbl.setText("Topplinans Av (m)");
+    smslTopAvLbl.width = 140;
+    smslTopAvLbl.x = 0;
+    smslTopAvLbl.anchorTop = {"smslAvF3", 10};
+
+    smslTopAvIkon.name = "smslTopAvIkon";
+    smslTopAvIkon.setImg(glaze::stockIcon(glaze::StockIcon::Sync));
+    smslTopAvIkon.setToolTip("Länkat ur fliken Linhöjder.");
+    smslTopAvIkon.width = 16;
+    smslTopAvIkon.height = 16;
+    smslTopAvIkon.x = 146;
+    smslTopAvIkon.anchorTop = {"smslAvF3", 10};
+
+    smslTopAv.name = "smslTopAv";
+    smslTopAv.width = 70;
+    smslTopAv.x = 166;
+    smslTopAv.anchorTop = {"smslAvF3", 6};
+
+    smslTopAvFas2Chk.name = "smslTopAvFas2Chk";
+    smslTopAvFas2Chk.setText("Av FAS2");
+    smslTopAvFas2Chk.setToolTip("Topplinans Av är stolpens Av FAS2.");
+    smslTopAvFas2Chk.anchorLeft = {"smslTopAv", 12};
+    smslTopAvFas2Chk.anchorTop = {"smslAvF3", 10};
+
+    smslLhNot.name = "smslLhNot";
+    smslLhNot.setText("Länksymbolen visar ett värde ur Linhöjder eller Stolptabell efter. Skriv ett eget värde, eller töm fältet för att länka igen.");
+    smslLhNot.setRole(glaze::Label::Role::Dim);
+    smslLhNot.setWrap(true);
+    smslLhNot.width = 330;
+    smslLhNot.x = 0;
+    smslLhNot.anchorTop = {"smslTopAv", 10};
+
+    smslEfterLbl.name = "smslEfterLbl";
+    smslEfterLbl.setRole(glaze::Label::Role::Dim);
+    smslEfterLbl.setWrap(true);
+    smslEfterLbl.width = 360;
+    smslEfterLbl.x = 0;
+    smslEfterLbl.anchorTop = {"smslLhGrp", 8};
+
+    smslSpannRubrik.name = "smslSpannRubrik";
+    smslSpannRubrik.setText("Spann");
+    smslSpannRubrik.setRole(glaze::Label::Role::Heading);
+    smslSpannRubrik.x = 16;
+    smslSpannRubrik.y = 8;
+
+    smslVisaBtn.name = "smslVisaBtn";
+    smslVisaBtn.setText("Visa spannet…");
+    smslVisaBtn.setImg(glaze::stockIcon(glaze::StockIcon::Show));
+    smslVisaBtn.setToolTip("Visar tabellerna för vänster och höger vind och minsta avstånden för det valda spannet.");
+    smslVisaBtn.anchorLeft = {"smslSpannRubrik", 16};
+    smslVisaBtn.y = 6;
+
+    smslSpannLista.name = "smslSpannLista";
+    smslSpannLista.anchors = {true, true, true, true};
+    smslSpannLista.x = 16;
+    smslSpannLista.anchorTop = {"smslSpannRubrik", 8};
+    smslSpannLista.right = 16;
+    smslSpannLista.bottom = 8;
+    smslSpannLista.addColumn("Spann", 150);
+    smslSpannLista.addColumn("Längd (m)", 80, glaze::Align::Right);
+    smslSpannLista.addColumn("Fas–fas (m)", 90, glaze::Align::Right);
+    smslSpannLista.addColumn("Krav (m)", 70, glaze::Align::Right);
+    smslSpannLista.addColumn("Fas–topp (m)", 100, glaze::Align::Right);
+    smslSpannLista.addColumn("Krav (m)", 70, glaze::Align::Right);
+    smslSpannLista.addColumn("Resultat", 300);
+    smslSpannLista.addColumn("Anmärkning", 200, glaze::Align::Left, std::nullopt, glaze::ColumnSizing::Autosize);
+
+    flikar.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { flikarChanged(s, e); };
+    smslBeraknaBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { smslBeraknaBtnClicked(s, e); };
+    smslNyRadio.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLageChanged(s, e); };
+    smslExcelRadio.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLageChanged(s, e); };
+    smslLageInfoBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { smslLageInfoBtnClicked(s, e); };
+    smslUmDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslUmDropChanged(s, e); };
+    smslHallareLangd.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslHallareVikt.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslPlexH.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslGemCommitted(s, e); };
+    smslPlexV.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslGemCommitted(s, e); };
+    smslSammaUtslagChk.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslSammaUtslagChkChanged(s, e); };
+    smslStolpLista.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslStolpListaChanged(s, e); };
+    smslF1X.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslF1Z.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslF3X.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslF3Z.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslT1X.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslT1Z.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslT2X.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslT2Z.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslTyp.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslTillsats.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslKL1.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslKL2.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslKL3.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslKV1.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslKV2.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslKV3.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslFaltCommitted(s, e); };
+    smslTopAv.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslAvF1.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslAvF2.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslAvF3.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslLhS1Fas.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslLhS1Topp.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslLhS2Fas.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslLhS2Topp.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLankCommitted(s, e); };
+    smslTopAvFas2Chk.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslTopAvFas2ChkChanged(s, e); };
+    smslSvkDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslSvkDropChanged(s, e); };
+    smslHangRadio.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslKedjaChanged(s, e); };
+    smslSpannRadio.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslKedjaChanged(s, e); };
+    smslKedjaSammaChk.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslKedjaSammaChkChanged(s, e); };
+    smslSpannLista.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslSpannListaChanged(s, e); };
+    smslSpannLista.onActivate = [this](glaze::Widget* s, glaze::ActivateArgs& e) { smslSpannListaActivated(s, e); };
+    smslVisaBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { smslVisaBtnClicked(s, e); };
     themeBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { themeBtnClicked(s, e); };
     byggPmGrid.onCommit = [this](glaze::Widget* s, glaze::CellChangeArgs& e) { byggPmGridCommitted(s, e); };
     byggPmGrid.onContextMenu = [this](glaze::Widget* s, glaze::ContextMenuArgs& e) { byggPmGridContextMenu(s, e); };
@@ -663,6 +1335,7 @@ void MainWindow::initializeComponent()
     flikar.adopt(linSida);
     flikar.adopt(nsSida);
     flikar.adopt(lcSida);
+    flikar.adopt(smslSida);
     byggPmSida.adopt(byggPmPanel);
     stolpSida.adopt(stolpPanel);
     efterSida.adopt(efterPanel);
@@ -745,4 +1418,104 @@ void MainWindow::initializeComponent()
     lcPanel.adopt(lcKopieraBtn);
     lcPanel.adopt(lcTaBortBtn);
     lcPanel.adopt(lcLista);
+    smslSida.adopt(smslPanel);
+    smslPanel.adopt(smslTopPanel);
+    smslPanel.adopt(smslSpannPanel);
+    smslPanel.adopt(smslStolpPanel);
+    smslPanel.adopt(smslFormPanel);
+    smslTopPanel.adopt(smslRubrik);
+    smslTopPanel.adopt(smslBeraknaBtn);
+    smslTopPanel.adopt(smslNyRadio);
+    smslTopPanel.adopt(smslExcelRadio);
+    smslTopPanel.adopt(smslLageInfoBtn);
+    smslTopPanel.adopt(smslStatus);
+    smslTopPanel.adopt(smslInfo);
+    smslTopPanel.adopt(smslGemGrp);
+    smslGemGrp.adopt(smslUmLbl);
+    smslGemGrp.adopt(smslUmDrop);
+    smslGemGrp.adopt(smslKravLbl);
+    smslGemGrp.adopt(smslKonfLbl);
+    smslGemGrp.adopt(smslPlexHLbl);
+    smslGemGrp.adopt(smslPlexH);
+    smslGemGrp.adopt(smslPlexVLbl);
+    smslGemGrp.adopt(smslPlexV);
+    smslGemGrp.adopt(smslLinorLbl);
+    smslStolpPanel.adopt(smslStolpRubrik);
+    smslStolpPanel.adopt(smslStolpLista);
+    smslFormPanel.adopt(smslStolpGrp);
+    smslStolpGrp.adopt(smslGeoGrp);
+    smslGeoGrp.adopt(smslGeoXLbl);
+    smslGeoGrp.adopt(smslGeoZLbl);
+    smslGeoGrp.adopt(smslF1Lbl);
+    smslGeoGrp.adopt(smslF1X);
+    smslGeoGrp.adopt(smslF1Z);
+    smslGeoGrp.adopt(smslF3Lbl);
+    smslGeoGrp.adopt(smslF3X);
+    smslGeoGrp.adopt(smslF3Z);
+    smslGeoGrp.adopt(smslT1Lbl);
+    smslGeoGrp.adopt(smslT1X);
+    smslGeoGrp.adopt(smslT1Z);
+    smslGeoGrp.adopt(smslT2Lbl);
+    smslGeoGrp.adopt(smslT2X);
+    smslGeoGrp.adopt(smslT2Z);
+    smslStolpGrp.adopt(smslIndGrp);
+    smslIndGrp.adopt(smslTypLbl);
+    smslIndGrp.adopt(smslTyp);
+    smslIndGrp.adopt(smslSvkLbl);
+    smslIndGrp.adopt(smslSvkDrop);
+    smslIndGrp.adopt(smslHangRadio);
+    smslIndGrp.adopt(smslSpannRadio);
+    smslIndGrp.adopt(smslTillsLbl);
+    smslIndGrp.adopt(smslTillsats);
+    smslIndGrp.adopt(smslHallareLbl);
+    smslIndGrp.adopt(smslHallareLangd);
+    smslIndGrp.adopt(smslHallareNot);
+    smslIndGrp.adopt(smslHallareViktLbl);
+    smslIndGrp.adopt(smslHallareVikt);
+    smslIndGrp.adopt(smslSammaUtslagChk);
+    smslStolpGrp.adopt(smslGeoView);
+    smslStolpGrp.adopt(smslKedjaGrp);
+    smslKedjaGrp.adopt(smslKedjaSammaChk);
+    smslKedjaGrp.adopt(smslKedjaF1Lbl);
+    smslKedjaGrp.adopt(smslKedjaF2Lbl);
+    smslKedjaGrp.adopt(smslKedjaF3Lbl);
+    smslKedjaGrp.adopt(smslKLLbl);
+    smslKedjaGrp.adopt(smslKL1);
+    smslKedjaGrp.adopt(smslKL2);
+    smslKedjaGrp.adopt(smslKL3);
+    smslKedjaGrp.adopt(smslKVLbl);
+    smslKedjaGrp.adopt(smslKV1);
+    smslKedjaGrp.adopt(smslKV2);
+    smslKedjaGrp.adopt(smslKV3);
+    smslStolpGrp.adopt(smslLhGrp);
+    smslLhGrp.adopt(smslLhFasLbl);
+    smslLhGrp.adopt(smslLhToppLbl);
+    smslLhGrp.adopt(smslLhS1Lbl);
+    smslLhGrp.adopt(smslLhS1FasIkon);
+    smslLhGrp.adopt(smslLhS1Fas);
+    smslLhGrp.adopt(smslLhS1ToppIkon);
+    smslLhGrp.adopt(smslLhS1Topp);
+    smslLhGrp.adopt(smslLhS2Lbl);
+    smslLhGrp.adopt(smslLhS2FasIkon);
+    smslLhGrp.adopt(smslLhS2Fas);
+    smslLhGrp.adopt(smslLhS2ToppIkon);
+    smslLhGrp.adopt(smslLhS2Topp);
+    smslLhGrp.adopt(smslAvF1Lbl);
+    smslLhGrp.adopt(smslAvF1Ikon);
+    smslLhGrp.adopt(smslAvF1);
+    smslLhGrp.adopt(smslAvF2Lbl);
+    smslLhGrp.adopt(smslAvF2Ikon);
+    smslLhGrp.adopt(smslAvF2);
+    smslLhGrp.adopt(smslAvF3Lbl);
+    smslLhGrp.adopt(smslAvF3Ikon);
+    smslLhGrp.adopt(smslAvF3);
+    smslLhGrp.adopt(smslTopAvLbl);
+    smslLhGrp.adopt(smslTopAvIkon);
+    smslLhGrp.adopt(smslTopAv);
+    smslLhGrp.adopt(smslTopAvFas2Chk);
+    smslLhGrp.adopt(smslLhNot);
+    smslStolpGrp.adopt(smslEfterLbl);
+    smslSpannPanel.adopt(smslSpannRubrik);
+    smslSpannPanel.adopt(smslVisaBtn);
+    smslSpannPanel.adopt(smslSpannLista);
 }

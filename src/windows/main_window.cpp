@@ -1,12 +1,16 @@
 #include "main_window.h"
 
 #include "about_dialog.h"
+#include "clash_span_dialog.h"
 #include "conductor_dialog.h"
 #include "line_calc_dialog.h"
+#include "line_calc_info_dialog.h"
 #include "normal_span_dialog.h"
 #include "pole_import_dialog.h"
 
 #include "appearance/appearance.h"
+#include "clashCalc/svk_geometry.h"
+#include "res/sammanslagning_excel.h"
 #include "lineCalc/line_calc.h"
 #include "lineCalc/load_cases.h"
 #include "tableText/table_text.h"
@@ -795,6 +799,7 @@ void MainWindow::refreshAutomatic()
     updateAutoPanels();
     updatePoleLooks();
     refreshLineHeights();
+    refreshClash();
 }
 
 // Bygger fliken Linhöjder: blocken för det ändrade området ur stolptabellerna och de sparade
@@ -855,6 +860,7 @@ void MainWindow::linBladCommitted(glaze::Widget*, glaze::ChangeArgs&)
     }
     updateTitle();
     refreshLineHeights();
+    refreshClash();
 }
 
 // Fyller panelen Automatiskt läge för båda skedena.
@@ -1162,6 +1168,12 @@ void MainWindow::copyBeforeToAfterAsked()
             hasHeights = !heights.value().spans.empty() || !heights.value().topAv.empty();
         else
             gfx::log("Linhöjderna kunde inte läsas: %s", heights.error().detail.c_str());
+        // Sammanslagningens indata per stolpe tas också bort av kopieringen, och frågan säger det.
+        bool hasClash = false;
+        if (const auto poles = kalkyl::projectdb::clashPoles(*project_))
+            hasClash = !poles.value().empty();
+        else
+            gfx::log("Sammanslagningens stolpar kunde inte läsas: %s", poles.error().detail.c_str());
         // Koordinat Z FAS2 finns bara i efter och tömmer kopieringen, så frågan räknar raderna med värde.
         const auto zFas2Rows = static_cast<std::size_t>(
             std::count_if(after.begin(), after.end(), [](const kalkyl::poletable::PoleRow& row) { return !row.zFas2.empty(); }));
@@ -1176,7 +1188,8 @@ void MainWindow::copyBeforeToAfterAsked()
             std::to_string(after.size()) + " rader, varav " + std::to_string(changed) + " ändrade och " +
             std::to_string(added) + " nya jämfört med före. De ersätts av före-tabellens " +
             std::to_string(before.size()) + " rader, och start och slut och automatiskt läge blir som i före." +
-            (hasHeights ? " Linhöjderna i fliken Linhöjder tas bort." : "") + zFas2Note;
+            (hasHeights ? " Linhöjderna i fliken Linhöjder tas bort." : "") +
+            (hasClash ? " Sammanslagningens indata per stolpe tas bort." : "") + zFas2Note;
         if (glaze::messageBox(*this, text, "Kopiera från Stolptabell före", glaze::MessageBoxButtons::YesNo,
                               glaze::MessageBoxType::Warning) != glaze::DialogResult::Yes)
             return;
@@ -1190,6 +1203,7 @@ void MainWindow::copyBeforeToAfterAsked()
         return;
     }
     updateTitle();
+    clashChainSame_.clear();
     afterGrid_->setRows(reloadPoles(Stage::After));
     if (auto settings = kalkyl::projectdb::autoSettings(*project_, Stage::After))
         autoAfter_ = settings.value();
@@ -1516,8 +1530,10 @@ void MainWindow::byggPmGridCommitted(glaze::Widget*, glaze::CellChangeArgs& e)
     updateTitle();
     fillConductorChoices();
     // En ändrad uppgift kan ändra linberäkningarna: raderna och listan räknas om direkt.
-    if (ok)
+    if (ok) {
         refreshLineCalcs();
+        refreshClash();
+    }
 }
 
 // Sparar den ändrade cellen (kolumn 1 eller 2) för raden def i projektet. Bara den ändrade
@@ -1580,6 +1596,7 @@ void MainWindow::reloadAfterChange()
     refreshLineCalcs();
     fillConductorChoices();
     updateTitle();
+    refreshClash();
 }
 
 // Radens hela text i Dokumentation, med läget (Samma eller egna topplinor) beaktat.
@@ -2878,4 +2895,1133 @@ void MainWindow::aboutClicked()
 {
     AboutDialog dlg;
     dlg.run(*this);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fliken Sammanslagning: stolpar, gemensamma värden och spann. Beräkningen och listan kommer ur
+// libs/clashCalc, lagringen ur projectdb, och svaren räknas i clashWorker_ på spannens signatur.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+namespace cc = kalkyl::clashcalc;
+
+// Färgerna för svaret per spann och för stolparnas status.
+const gfx::Color kClashGreen{40, 150, 70, 255};
+const gfx::Color kClashRed{215, 60, 60, 255};
+const gfx::Color kClashAmber{225, 140, 30, 255};
+const gfx::Color kClashGray{128, 128, 128, 255};
+
+// Spänningsnivåerna i rullistans ordning: nyckeln som sparas och värdet i kV.
+constexpr std::array<const char*, 5> kVoltageKeys = {"72.5", "145", "170", "245", "420"};
+constexpr std::array<double, 5> kVoltageValues = {72.5, 145, 170, 245, 420};
+
+// Kolumnerna i spannlistan och stolplistan som får egen färg.
+constexpr int kClashResultColumn = 6;
+constexpr int kClashNoteColumn = 7;
+constexpr int kClashStatusColumn = 3;
+
+// Tänder eller släcker en widget (enable och disable är de publika vägarna).
+void setOn(glaze::Widget& widget, bool on)
+{
+    if (on)
+        widget.enable();
+    else
+        widget.disable();
+}
+
+// Talet med decimalkomma och ett fast antal decimaler.
+std::string meters(double value, int decimals = 2)
+{
+    return kalkyl::tabletext::formatDecimal(value, decimals);
+}
+
+// Kanonisk decimaltext som visas med decimalkomma (decimalerna som de skrevs).
+std::string showNumber(const std::string& canonical)
+{
+    return kalkyl::tabletext::formatDecimalText(canonical);
+}
+
+// Ett tal som kanonisk decimaltext (punkt som decimaltecken, kortaste exakta form).
+std::string canonicalNumber(double value)
+{
+    return kalkyl::tabletext::formatDecimal(value, -1, '.');
+}
+
+// Texterna skilda med skilj, utan tomma.
+std::string joinTexts(const std::vector<std::string>& texts, const std::string& separator)
+{
+    std::string out;
+    for (const auto& t : texts) {
+        if (t.empty())
+            continue;
+        if (!out.empty())
+            out += separator;
+        out += t;
+    }
+    return out;
+}
+
+// Linans namn, stadiet och lastfallet för ett minsta avstånd, till tooltipen.
+std::string closestText(const std::string& title, const cc::Closest& c)
+{
+    const auto stage = [](cc::Stage s) { return s == cc::Stage::Ei ? "Ei" : "Ep"; };
+    return title + ": " + meters(c.distanceM, 3) + " m, " + cc::wireName(c.a) + " " + c.caseA + " (" + stage(c.stageA) +
+           ") mot " + cc::wireName(c.b) + " " + c.caseB + " (" + stage(c.stageB) + "), Case " + std::to_string(c.caseNo) +
+           ", " + (c.wind == cc::Wind::Left ? "vänster" : "höger") + " vind";
+}
+
+// Linans rad i Gemensamt: namn, aₙ, σ₀ och max temp, eller att linan saknas.
+std::string wireSummary(const std::string& title, const std::optional<kalkyl::linecalc::LineInput>& line)
+{
+    if (!line)
+        return title + " saknas";
+    std::string text = title + " " + (line->conductor ? line->conductor->name : std::string("–"));
+    text += " · aₙ " + (line->normalSpanM ? meters(*line->normalSpanM, 1) + " m" : std::string("–"));
+    text += " · σ₀ " + (line->tensionMpa ? meters(*line->tensionMpa, 0) + " MPa" : std::string("–"));
+    text += " · max temp " + meters(line->maxTempC, 0) + " °C";
+    return text;
+}
+
+// Ett sparat tal (kanonisk decimaltext), tomt när fältet är tomt eller ogiltigt.
+std::optional<double> storedNumber(const std::string& canonical)
+{
+    if (canonical.empty())
+        return std::nullopt;
+    return kalkyl::tabletext::parseDecimal(canonical);
+}
+
+// Ritningens geometri för stolpen: punkterna relativt FAS2 när både X och Z är ifyllda, kedjan per
+// fas och topplinehållaren, och delledarna ur Dokumentationens konfiguration med de gemensamma
+// avstånden eller arkets förval (duplex 0,225, triplex 0,3 och 0,52), som i beräkningen.
+kalkyl::clashgeometryview::PoleGeometry poleGeometryOf(const cc::StoredPole& pole, const std::optional<cc::Bundle>& bundle,
+                                                       const cc::StoredSettings& settings)
+{
+    namespace gv = kalkyl::clashgeometryview;
+    const auto point = [](const std::string& x, const std::string& z) -> std::optional<gv::Point> {
+        const auto px = storedNumber(x);
+        const auto pz = storedNumber(z);
+        if (!px || !pz)
+            return std::nullopt;
+        return gv::Point{*px, *pz};
+    };
+    gv::PoleGeometry g;
+    g.phase1 = point(pole.phase1X, pole.phase1Z);
+    g.phase3 = point(pole.phase3X, pole.phase3Z);
+    g.top1 = point(pole.top1X, pole.top1Z);
+    g.top2 = point(pole.top2X, pole.top2Z);
+    g.tension = pole.chain == cc::Chain::Tension;
+    for (std::size_t i = 0; i < 3; ++i)
+        g.chainLengthM[i] = storedNumber(pole.chainLengthM[i]);
+    g.holderLengthM = storedNumber(pole.topHolderLengthM);
+    if (bundle == cc::Bundle::Duplex) {
+        g.bundleCount = 2;
+        g.bundleHorizontalM = storedNumber(settings.bundleHorizontalM).value_or(0.225);
+    } else if (bundle == cc::Bundle::Triplex) {
+        g.bundleCount = 3;
+        g.bundleHorizontalM = storedNumber(settings.bundleHorizontalM).value_or(0.3);
+        g.bundleVerticalM = storedNumber(settings.bundleVerticalM).value_or(0.52);
+    }
+    return g;
+}
+
+} // namespace
+
+// Sant när fliken Sammanslagning är framme. Då räknas spannen som saknar svar.
+bool MainWindow::clashTabShown() const
+{
+    return flikar.selectedIndex() == flikar.pageIndex(smslSida);
+}
+
+// Flikbytet: visas Sammanslagning läses allt om, och spannen som saknar svar räknas.
+void MainWindow::flikarChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashTabShown())
+        refreshClash();
+}
+
+// Den sparade posten för raden rowId, eller en tom post med Häng.
+cc::StoredPole MainWindow::storedPoleOf(std::int64_t rowId) const
+{
+    for (const auto& pole : clashPoles_)
+        if (pole.rowId == rowId)
+            return pole;
+    cc::StoredPole empty;
+    empty.rowId = rowId;
+    return empty;
+}
+
+// Läser sammanslagningens data, bygger listan, spannen och signaturerna, fyller fliken och startar
+// beräkningen. Körs efter varje ändring som kan påverka ett spann.
+void MainWindow::refreshClash()
+{
+    if (!beforeGrid_ || !afterGrid_)
+        return;
+
+    if (auto s = kalkyl::projectdb::clashSettings(*project_)) {
+        clashSettings_ = std::move(s).value();
+    } else {
+        gfx::log("Sammanslagningens inställningar kunde inte läsas: %s", s.error().detail.c_str());
+        setPoleStatus("Sammanslagningens inställningar kunde inte läsas: " + s.error().message);
+    }
+    if (auto p = kalkyl::projectdb::clashPoles(*project_)) {
+        clashPoles_ = std::move(p).value();
+    } else {
+        gfx::log("Sammanslagningens stolpar kunde inte läsas: %s", p.error().detail.c_str());
+        setPoleStatus("Sammanslagningens stolpar kunde inte läsas: " + p.error().message);
+    }
+    if (auto sp = kalkyl::projectdb::clashSpans(*project_)) {
+        clashSpans_ = std::move(sp).value();
+    } else {
+        gfx::log("Sammanslagningens linhöjder kunde inte läsas: %s", sp.error().detail.c_str());
+        setPoleStatus("Sammanslagningens linhöjder kunde inte läsas: " + sp.error().message);
+    }
+    if (auto h = kalkyl::projectdb::lineHeights(*project_)) {
+        clashHeights_ = std::move(h).value();
+    } else {
+        gfx::log("Linhöjderna kunde inte läsas: %s", h.error().detail.c_str());
+        setPoleStatus("Linhöjderna kunde inte läsas: " + h.error().message);
+    }
+    if (auto d = kalkyl::projectdb::docLineSources(*project_)) {
+        clashLines_ = kalkyl::projectdb::clashLines(d.value());
+    } else {
+        gfx::log("Dokumentationens uppgifter kunde inte läsas: %s", d.error().detail.c_str());
+        clashLines_ = {};
+    }
+
+    const auto& before = beforeGrid_->rows();
+    const auto& after = afterGrid_->rows();
+    clashList_ = cc::poleList(before, after, clashPoles_);
+    clashPlan_ = cc::planSpans(before, after, clashPoles_, clashSpans_, clashSettings_, clashHeights_, clashLines_);
+
+    // Gamla svar kan komma tillbaka när indatat ändras tillbaka, så de sparas. Växer tabellen för
+    // mycket behålls bara svaren för spannen som visas.
+    if (clashCache_.size() > 400) {
+        std::map<std::string, cc::SpanCalculation> kept;
+        for (const auto& span : clashPlan_) {
+            const auto it = clashCache_.find(span.signature);
+            if (it != clashCache_.end())
+                kept.emplace(it->first, it->second);
+        }
+        clashCache_ = std::move(kept);
+    }
+
+    fillClashLists();
+    fillClashForm();
+    fillClashSpans();
+    startClashCalc();
+}
+
+// Fyller stolplistan och väljer stolpen clashSelected_ (annars den första). Utan stolpar döljs
+// formuläret och spannlistan, och infotexten säger varför.
+void MainWindow::fillClashLists()
+{
+    const auto selected = std::find_if(clashList_.begin(), clashList_.end(),
+                                       [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; });
+    if (selected == clashList_.end())
+        clashSelected_ = clashList_.empty() ? 0 : clashList_.front().rowId;
+
+    std::vector<glaze::ListView::Row> rows;
+    for (const auto& lp : clashList_) {
+        const auto pole = storedPoleOf(lp.rowId);
+        const bool empty = lp.status.state == cc::PoleState::Empty;
+        glaze::ListView::Row row;
+        row.cells = {lp.label, empty ? std::string() : std::string(pole.chain == cc::Chain::Tension ? "Spänn" : "Häng"),
+                     pole.poleType, cc::statusText(lp.status)};
+        rows.push_back(std::move(row));
+    }
+    smslStolpLista.setRows(std::move(rows));
+    int selectedRow = -1;
+    for (std::size_t i = 0; i < clashList_.size(); ++i) {
+        const auto state = clashList_[i].status.state;
+        const gfx::Color color = state == cc::PoleState::Filled ? kClashGreen
+                                 : state == cc::PoleState::Empty ? kClashGray
+                                                                 : kClashAmber;
+        smslStolpLista.setCellColor(static_cast<int>(i), kClashStatusColumn, std::nullopt, color);
+        if (clashList_[i].rowId == clashSelected_)
+            selectedRow = static_cast<int>(i);
+    }
+    if (selectedRow >= 0) {
+        smslStolpLista.setSelectedIndex(selectedRow);
+        const auto& status = clashList_[static_cast<std::size_t>(selectedRow)].status;
+        smslStolpLista.setToolTip(status.state == cc::PoleState::Incomplete ? joinTexts(status.missing, kNl)
+                                                                              : std::string());
+    } else {
+        smslStolpLista.setToolTip("");
+    }
+
+    const bool any = !clashList_.empty();
+    smslInfo.setText(any ? "Avstånd fas–fas och fas–topp per spann enligt Sammanslagning.xlsm (SS-EN 50341-2-18, 5.8/SE.3). "
+                           "Stolparna är de förändrade ±2 i Stolptabell efter. Ett spann räknas när båda stolparna är ifyllda. "
+                           "Geometrin anges i meter relativt FAS2:s kedjeinfästning, X åt höger i tabellens riktning och Z uppåt."
+                         : "Inga stolpar i Stolptabell efter är ändrade. Sammanslagningen räknar spannen kring de ändrade stolparna.");
+    if (any) {
+        smslFormPanel.show();
+        smslSpannPanel.show();
+    } else {
+        smslFormPanel.hide();
+        smslSpannPanel.hide();
+    }
+}
+
+// Fyller de gemensamma fälten och formuläret för den valda stolpen ur det sparade. Spänn låser
+// kedjans fält och tillsatsvikten, "Samma för alla faser" låser FAS2 och FAS3, och skrivskyddat
+// låser alla fält och släcker rullistorna, radioknapparna och kryssrutorna.
+void MainWindow::fillClashForm()
+{
+    clashFilling_ = true;
+    const bool ro = readOnly();
+    const auto show = [](glaze::TextInput& input, const std::string& canonical) { input.setText(showNumber(canonical)); };
+
+    // Gemensamt.
+    int voltage = -1;
+    for (std::size_t i = 0; i < kVoltageKeys.size(); ++i)
+        if (clashSettings_.voltageKv == kVoltageKeys[i])
+            voltage = static_cast<int>(i);
+    smslUmDrop.setSelectedIndex(voltage);
+    smslKravLbl.setText(voltage >= 0 ? "Erf. avstånd fas–fas " + meters(cc::requiredPhasePhaseM(kVoltageValues[static_cast<std::size_t>(voltage)])) +
+                                           " m, fas–topp " + meters(cc::requiredPhaseTopM(kVoltageValues[static_cast<std::size_t>(voltage)])) +
+                                           " m (k · Uk)"
+                                     : std::string("Erf. avstånd fas–fas –, fas–topp – (välj spänningsnivå)"));
+    show(smslPlexH, clashSettings_.bundleHorizontalM);
+    show(smslPlexV, clashSettings_.bundleVerticalM);
+    (clashSettings_.mode == kalkyl::linecalc::CalcMode::Excel ? smslExcelRadio : smslNyRadio).setChecked(true);
+
+    // Faskonfigurationen ur Dokumentation: förvalen visas som platshållare.
+    std::string bundleName = "saknas i Dokumentation";
+    std::string placeholderH = "–";
+    std::string placeholderV = "–";
+    bool lockH = true;
+    bool lockV = true;
+    if (clashLines_.bundle) {
+        switch (*clashLines_.bundle) {
+        case cc::Bundle::Simplex:
+            bundleName = "Singel";
+            break;
+        case cc::Bundle::Duplex:
+            bundleName = "Duplex";
+            placeholderH = "0,225";
+            lockH = false;
+            break;
+        case cc::Bundle::Triplex:
+            bundleName = "Triplex";
+            placeholderH = "0,3";
+            placeholderV = "0,52";
+            lockH = false;
+            lockV = false;
+            break;
+        }
+    }
+    smslKonfLbl.setText("Faskonfiguration: " + bundleName + (clashLines_.bundle ? " (ur Dokumentation)" : ""));
+    smslPlexH.setPlaceholder(placeholderH);
+    smslPlexV.setPlaceholder(placeholderV);
+    smslPlexH.setReadOnly(ro || lockH);
+    smslPlexV.setReadOnly(ro || lockV);
+    setOn(smslUmDrop, !ro);
+    setOn(smslNyRadio, !ro);
+    setOn(smslExcelRadio, !ro);
+
+    std::vector<std::string> lines;
+    lines.push_back(wireSummary("Faslina", clashLines_.phase));
+    lines.push_back(wireSummary("Topplina vänster (TOPP1)", clashLines_.top1));
+    if (clashLines_.top1 && clashLines_.top2 && clashLines_.top1->conductor && clashLines_.top2->conductor &&
+        clashLines_.top1->conductor->name == clashLines_.top2->conductor->name)
+        lines.push_back("Topplina höger (TOPP2) som vänster");
+    else
+        lines.push_back(wireSummary("Topplina höger (TOPP2)", clashLines_.top2));
+    std::string linesText = joinTexts(lines, kNl);
+    if (!clashLines_.missing.empty())
+        linesText += kNl + "Saknas i Dokumentation: " + joinTexts(clashLines_.missing, " ");
+    smslLinorLbl.setText(linesText);
+
+    // Stolpformuläret.
+    const auto it = std::find_if(clashList_.begin(), clashList_.end(),
+                                 [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; });
+    if (it == clashList_.end()) {
+        smslStolpGrp.setText("Stolpe");
+        smslGeoView.setGeometry({});
+        clashFilling_ = false;
+        return;
+    }
+    const cc::ListPole& listed = *it;
+    const cc::StoredPole pole = storedPoleOf(clashSelected_);
+    const bool tension = pole.chain == cc::Chain::Tension;
+    smslStolpGrp.setText("Stolpe " + listed.label);
+
+    show(smslF1X, pole.phase1X);
+    show(smslF1Z, pole.phase1Z);
+    show(smslF3X, pole.phase3X);
+    show(smslF3Z, pole.phase3Z);
+    show(smslT1X, pole.top1X);
+    show(smslT1Z, pole.top1Z);
+    show(smslT2X, pole.top2X);
+    show(smslT2Z, pole.top2Z);
+    smslTyp.setText(pole.poleType);
+    (tension ? smslSpannRadio : smslHangRadio).setChecked(true);
+    show(smslTillsats, pole.extraWeightKg);
+    for (glaze::TextInput* input : {&smslF1X, &smslF1Z, &smslF3X, &smslF3Z, &smslT1X, &smslT1Z, &smslT2X, &smslT2Z,
+                                    &smslTyp})
+        input->setReadOnly(ro);
+    fillClashLinks(listed, tension);
+
+    // Kedjan per fas: lika värden visas med Samma för alla faser ikryssad, om inte användaren avkryssat den.
+    const bool equal = pole.chainLengthM[0] == pole.chainLengthM[1] && pole.chainLengthM[0] == pole.chainLengthM[2] &&
+                       pole.chainWeightKg[0] == pole.chainWeightKg[1] && pole.chainWeightKg[0] == pole.chainWeightKg[2];
+    bool same = equal;
+    if (equal) {
+        const auto choice = clashChainSame_.find(clashSelected_);
+        if (choice != clashChainSame_.end() && !choice->second)
+            same = false;
+    }
+    smslKedjaSammaChk.setChecked(same);
+    const std::array<glaze::TextInput*, 3> lengths = {&smslKL1, &smslKL2, &smslKL3};
+    const std::array<glaze::TextInput*, 3> weights = {&smslKV1, &smslKV2, &smslKV3};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const std::size_t source = same ? 0 : i;
+        show(*lengths[i], pole.chainLengthM[source]);
+        show(*weights[i], pole.chainWeightKg[source]);
+        const bool locked = tension || (same && i > 0);
+        lengths[i]->setReadOnly(ro || locked);
+        weights[i]->setReadOnly(ro || locked);
+        lengths[i]->setToolTip(tension ? "Spännkedja: linan fäster i kedjeinfästningen. Kedjans längd och vikt, Ah, Av och brytvinkeln används inte."
+                                       : "Isolatorkedjans längd i meter.");
+        weights[i]->setToolTip(tension ? "Spännkedja: linan fäster i kedjeinfästningen. Kedjans längd och vikt, Ah, Av och brytvinkeln används inte."
+                                       : "Isolatorkedjans vikt i kg.");
+    }
+    smslTillsats.setReadOnly(ro || tension);
+    smslTillsats.setToolTip(tension ? "Spännkedja: linan fäster i kedjeinfästningen. Kedjans längd och vikt, Ah, Av och brytvinkeln används inte."
+                                    : "Tillsatsvikten i kg, bara faserna. Tom betyder 0.");
+
+    // Topplinehållaren och samma utslag gäller hängstolpen och låses vid Spänn.
+    show(smslHallareLangd, pole.topHolderLengthM);
+    show(smslHallareVikt, pole.topHolderWeightKg);
+    smslSammaUtslagChk.setChecked(pole.sameSwingAsConductor);
+    const char* tensionTip = "Spännkedja: topplinan fäster i infästningen. Topplinehållaren och kedjans utslag används inte.";
+    smslHallareLangd.setReadOnly(ro || tension);
+    smslHallareVikt.setReadOnly(ro || tension);
+    smslHallareLangd.setToolTip(tension ? tensionTip : "Topplinehållarens längd i meter. Krävs för en hängstolpe med topplina.");
+    smslHallareVikt.setToolTip(tension ? tensionTip : "Topplinehållarens vikt i kg. Krävs för en hängstolpe med topplina.");
+    setOn(smslSammaUtslagChk, !ro && !tension);
+    smslGeoView.setGeometry(poleGeometryOf(pole, clashLines_.bundle, clashSettings_));
+    setOn(smslKedjaSammaChk, !ro && !tension);
+    setOn(smslHangRadio, !ro);
+    setOn(smslSpannRadio, !ro);
+    setOn(smslSvkDrop, !ro);
+
+    // SvK-rullistan är ett kommando: valet skrivs och rullistan töms.
+    if (smslSvkDrop.items().empty()) {
+        std::vector<std::string> names;
+        for (const auto& g : cc::svkGeometries())
+            names.emplace_back(g.name);
+        smslSvkDrop.setItems(std::move(names));
+    }
+    smslSvkDrop.setSelectedIndex(-1);
+
+    // Det som kommer ur Stolptabell efter, så som tabellen visar det.
+    const auto& after = afterGrid_->rows();
+    const auto angles = kalkyl::automode::breakAngles(after);
+    std::string fromTable = "Ur Stolptabell efter: ";
+    if (listed.row >= 0 && static_cast<std::size_t>(listed.row) < after.size()) {
+        const auto& row = after[static_cast<std::size_t>(listed.row)];
+        const auto cell = [](const std::string& value) { return value.empty() ? std::string("–") : showNumber(value); };
+        const auto angle = static_cast<std::size_t>(listed.row) < angles.size() ? angles[static_cast<std::size_t>(listed.row)]
+                                                                                 : std::optional<double>();
+        fromTable += "N " + cell(row.north) + " · E " + cell(row.east) + " · Z FAS2 " + cell(row.zFas2) + " · Ah " +
+                     cell(row.ah) + " · Brytvinkel " + (angle ? meters(*angle, 2) + " gon" : std::string("–"));
+    } else {
+        fromTable += "–";
+    }
+    smslEfterLbl.setText(fromTable);
+    clashFilling_ = false;
+}
+
+// Fyller spannlistan ur clashPlan_ och clashCache_: ett svar visas bara när spannets nuvarande
+// signatur finns i tabellen. Det valda spannet behålls, och statusraden och knapparna följer.
+void MainWindow::fillClashSpans()
+{
+    std::optional<std::pair<std::int64_t, std::int64_t>> previous;
+    const int selected = smslSpannLista.selectedIndex();
+    if (selected >= 0 && static_cast<std::size_t>(selected) < clashPlan_.size()) {
+        const auto& p = clashPlan_[static_cast<std::size_t>(selected)];
+        previous = std::make_pair(p.rowId1, p.rowId2);
+    }
+
+    struct Look {
+        gfx::Color color;
+        bool hasColor = false;
+    };
+    std::vector<glaze::ListView::Row> rows;
+    std::vector<Look> looks;
+    for (const auto& span : clashPlan_) {
+        std::vector<std::string> cells(8);
+        cells[0] = span.label;
+        Look look;
+        if (span.state == cc::SpanState::NotIncluded) {
+            cells[kClashResultColumn] = span.reasons.empty() ? std::string("Inte med") : span.reasons.front();
+            look = {kClashGray, true};
+        } else if (span.state == cc::SpanState::Blocked) {
+            cells[kClashResultColumn] = "Kan inte räknas: " + (span.reasons.empty() ? std::string() : span.reasons.front());
+            look = {kClashAmber, true};
+        } else {
+            const auto it = clashCache_.find(span.signature);
+            if (it == clashCache_.end()) {
+                cells[kClashResultColumn] = clashRunning_ && clashTabShown() ? "Räknar…" : "Inte beräknat";
+                look = {kClashGray, true};
+            } else if (it->second.result) {
+                const auto& r = *it->second.result;
+                cells[1] = meters(r.spanLengthM);
+                cells[2] = meters(r.phasePhase.distanceM);
+                cells[3] = meters(r.requiredPhasePhaseM);
+                cells[4] = r.phaseTop ? meters(r.phaseTop->distanceM) : std::string("–");
+                cells[5] = r.phaseTop ? meters(r.requiredPhaseTopM) : std::string("–");
+                cells[kClashResultColumn] = r.ok ? "Godkänd" : "Inte godkänd";
+                look = {r.ok ? kClashGreen : kClashRed, true};
+            } else {
+                const std::string why = it->second.issues.empty() ? std::string("Det minsta avståndet gick inte att bestämma.")
+                                                                  : it->second.issues.front().message;
+                cells[kClashResultColumn] = "Kan inte räknas: " + why;
+                look = {kClashAmber, true};
+            }
+            cells[kClashNoteColumn] = joinTexts(span.shortNotes, ", ");
+        }
+        glaze::ListView::Row row;
+        row.cells = std::move(cells);
+        rows.push_back(std::move(row));
+        looks.push_back(look);
+    }
+    smslSpannLista.setRows(std::move(rows));
+    for (std::size_t i = 0; i < looks.size(); ++i)
+        if (looks[i].hasColor)
+            smslSpannLista.setCellColor(static_cast<int>(i), kClashResultColumn, std::nullopt, looks[i].color);
+
+    if (previous) {
+        for (std::size_t i = 0; i < clashPlan_.size(); ++i)
+            if (clashPlan_[i].rowId1 == previous->first && clashPlan_[i].rowId2 == previous->second)
+                smslSpannLista.setSelectedIndex(static_cast<int>(i));
+    }
+    updateClashStatus();
+    updateClashSpanTip();
+}
+
+// Tooltipen på spannlistan för det valda spannet: orsakerna, hela anmärkningarna, läget och minsta
+// avstånden med lastfall. Visa spannet… tänds när spannet har ett svar.
+void MainWindow::updateClashSpanTip()
+{
+    const int selected = smslSpannLista.selectedIndex();
+    bool canShow = false;
+    std::string tip;
+    if (selected >= 0 && static_cast<std::size_t>(selected) < clashPlan_.size()) {
+        const auto& span = clashPlan_[static_cast<std::size_t>(selected)];
+        tip = joinTexts(span.reasons, kNl);
+        if (span.state == cc::SpanState::Ready) {
+            const auto it = clashCache_.find(span.signature);
+            if (it != clashCache_.end()) {
+                canShow = it->second.result.has_value();
+                if (it->second.result) {
+                    const auto& r = *it->second.result;
+                    tip = std::string("Läge ") +
+                          (clashSettings_.mode == kalkyl::linecalc::CalcMode::Excel ? "Excel" : "Ny") + kNl +
+                          closestText("Fas–fas", r.phasePhase);
+                    if (r.phaseTop)
+                        tip += kNl + closestText("Fas–topp", *r.phaseTop);
+                } else {
+                    tip.clear();
+                    for (const auto& issue : it->second.issues)
+                        tip += (tip.empty() ? "" : kNl) + issue.message;
+                    if (tip.empty())
+                        tip = "Det minsta avståndet gick inte att bestämma.";
+                }
+            }
+            if (!span.notes.empty())
+                tip += (tip.empty() ? "" : kNl) + joinTexts(span.notes, kNl);
+        }
+    }
+    smslSpannLista.setToolTip(tip);
+    if (canShow)
+        smslVisaBtn.enable();
+    else
+        smslVisaBtn.disable();
+}
+
+// Statusraden: hur många spann som räknats och godkänts, och hur många som inte är med eller inte
+// kan räknas. Grönt när allt är godkänt, rött när något inte är det, grått när inget kan räknas.
+void MainWindow::updateClashStatus()
+{
+    std::size_t included = 0;
+    std::size_t notIncluded = 0;
+    std::size_t blocked = 0;
+    std::size_t calculated = 0;
+    std::size_t approved = 0;
+    std::size_t pending = 0;
+    for (const auto& span : clashPlan_) {
+        if (span.state == cc::SpanState::NotIncluded) {
+            ++notIncluded;
+            continue;
+        }
+        ++included;
+        if (span.state == cc::SpanState::Blocked) {
+            ++blocked;
+            continue;
+        }
+        const auto it = clashCache_.find(span.signature);
+        if (it == clashCache_.end())
+            ++pending;
+        else if (!it->second.result)
+            ++blocked;
+        else {
+            ++calculated;
+            if (it->second.result->ok)
+                ++approved;
+        }
+    }
+    const std::size_t notApproved = calculated - approved;
+
+    if (clashRunning_)
+        smslBeraknaBtn.disable();
+    else
+        smslBeraknaBtn.enable();
+
+    std::string text;
+    gfx::Color color = kClashGray;
+    if (included == 0) {
+        text = "Inga spann är med. Fyll i stolparna i listan.";
+    } else if (pending > 0 && clashRunning_) {
+        text = "Räknar " + std::to_string(calculated) + " av " + std::to_string(calculated + pending) + " spann…";
+    } else if (pending > 0) {
+        text = "Inte beräknat: " + std::to_string(pending) + (pending == 1 ? " spann" : " spann");
+    } else {
+        text = "Aktuell: " + std::to_string(calculated) + " spann räknade, " + std::to_string(approved) +
+               (approved == 1 ? " godkänd" : " godkända");
+        if (notApproved > 0)
+            text += ", " + std::to_string(notApproved) + " inte godkänt";
+        if (notIncluded > 0)
+            text += " · " + std::to_string(notIncluded) + " inte med";
+        if (blocked > 0)
+            text += " · " + std::to_string(blocked) + " kan inte räknas";
+        color = notApproved > 0 ? kClashRed : kClashGreen;
+    }
+    smslStatus.setText(text);
+    smslStatus.setColor(color);
+}
+
+// Startar arbetstråden för de spann vars signatur saknas i clashCache_, och bara när fliken är
+// framme. En körning i taget: ändras indatat under tiden räknas de nya signaturerna efteråt, och
+// varje svar läggs in på sin signatur och gäller även om indatat hunnit ändras.
+void MainWindow::startClashCalc()
+{
+    if (clashRunning_ || !clashTabShown())
+        return;
+    std::vector<std::pair<std::string, cc::SpanInput>> jobs;
+    for (const auto& span : clashPlan_) {
+        if (span.state != cc::SpanState::Ready || !span.input || span.signature.empty())
+            continue;
+        if (clashCache_.count(span.signature) != 0)
+            continue;
+        const bool queued = std::any_of(jobs.begin(), jobs.end(), [&](const auto& job) { return job.first == span.signature; });
+        if (!queued)
+            jobs.emplace_back(span.signature, *span.input);
+    }
+    if (jobs.empty()) {
+        updateClashStatus();
+        return;
+    }
+
+    clashRunning_ = true;
+    updateClashStatus();
+    fillClashSpans();
+    clashWorker_.run(
+        [this, jobs = std::move(jobs)](std::stop_token stop) {
+            for (const auto& job : jobs) {
+                if (stop.stop_requested())
+                    break;
+                cc::SpanCalculation calc = cc::calculateSpan(job.second);
+                clashWorker_.post(stop, [this, signature = job.first, calc = std::move(calc)]() mutable {
+                    clashCache_[signature] = std::move(calc);
+                    fillClashSpans();
+                });
+            }
+            return 0;
+        },
+        [this](glaze::threads::Result<int>& r) {
+            clashRunning_ = false;
+            if (r.cancelled())
+                return;
+            // Indatat kan ha ändrats medan tråden räknade: det som saknar svar räknas nu.
+            fillClashSpans();
+            startClashCalc();
+        });
+}
+
+// Beräkna: tömmer svaren för spannen i listan och räknar alla spann som är med direkt. Statusraden
+// visar svaret i grönt eller rött när allt är klart.
+void MainWindow::smslBeraknaBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    commitEdits();
+    if (clashRunning_)
+        return;
+    for (const auto& span : clashPlan_)
+        clashCache_.erase(span.signature);
+    fillClashSpans();
+    startClashCalc();
+}
+
+// Läget Ny eller Excel sparas i projektet, och alla spann räknas om.
+void MainWindow::smslLageChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly())
+        return;
+    const auto mode = smslExcelRadio.isChecked() ? kalkyl::linecalc::CalcMode::Excel : kalkyl::linecalc::CalcMode::New;
+    editClashSettings([mode](cc::StoredSettings& s) { s.mode = mode; });
+}
+
+// i-knappen: PM:et om avstegen från Excel-arket i sammanslagningen.
+void MainWindow::smslLageInfoBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    LineCalcInfoDialog dlg;
+    dlg.setDocument("Avstegen från Excel-arket i sammanslagningen", kalkyl::res::kClashExcelMd);
+    dlg.run(*this);
+}
+
+// Spänningsnivån sparas, och kraven och spannen följer.
+void MainWindow::smslUmDropChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly())
+        return;
+    const int index = smslUmDrop.selectedIndex();
+    const std::string key = index >= 0 && static_cast<std::size_t>(index) < kVoltageKeys.size()
+                                ? std::string(kVoltageKeys[static_cast<std::size_t>(index)])
+                                : std::string();
+    editClashSettings([key](cc::StoredSettings& s) { s.voltageKv = key; });
+}
+
+// Faskonfigurationens avstånd: texten kontrolleras med acceptValue och sparas. Ogiltig text ger en
+// rad i statusraden, och fältet får det sparade värdet.
+void MainWindow::smslGemCommitted(glaze::Widget* sender, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly())
+        return;
+    const auto* input = static_cast<const glaze::TextInput*>(sender);
+    const auto value = cc::acceptValue(cc::Field::BundleDistance, input->text());
+    if (!value) {
+        setPoleStatus("Talet är ogiltigt och sparades inte.");
+        refreshClash();
+        return;
+    }
+    const std::string text = *value;
+    editClashSettings([&](cc::StoredSettings& s) {
+        if (input == &smslPlexH)
+            s.bundleHorizontalM = text;
+        else
+            s.bundleVerticalM = text;
+    });
+}
+
+// Hängkedjan har samma utslag som linan (raklinjestolpe): sparas för den valda stolpen.
+void MainWindow::smslSammaUtslagChkChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+        return;
+    const bool on = smslSammaUtslagChk.isChecked();
+    editClashPole([on](cc::StoredPole& p) { p.sameSwingAsConductor = on; });
+}
+
+// Valet i stolplistan: väntande ändringar i formuläret sparas först (för den gamla stolpen), och
+// formuläret visar sedan den valda stolpen.
+void MainWindow::smslStolpListaChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    const int index = smslStolpLista.selectedIndex();
+    if (index < 0 || static_cast<std::size_t>(index) >= clashList_.size())
+        return;
+    const std::int64_t id = clashList_[static_cast<std::size_t>(index)].rowId;
+    commitEdits();
+    clashSelected_ = id;
+    fillClashLists();
+    fillClashForm();
+}
+
+// En ändring i stolpformuläret: geometrin, stolptypen, tillsatsvikten eller kedjan. Texten
+// kontrolleras med acceptValue och posten sparas med setClashPole. Med Samma för alla faser skriver
+// ett värde för FAS1 alla tre faserna.
+void MainWindow::smslFaltCommitted(glaze::Widget* sender, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+        return;
+    const auto* input = static_cast<const glaze::TextInput*>(sender);
+
+    struct Slot {
+        const glaze::TextInput* input;
+        cc::Field field;
+        std::function<std::string&(cc::StoredPole&)> value;
+    };
+    const auto slot = [](const glaze::TextInput* in, cc::Field field, std::function<std::string&(cc::StoredPole&)> value) {
+        return Slot{in, field, std::move(value)};
+    };
+    const std::vector<Slot> slots = {
+        slot(&smslF1X, cc::Field::PhaseX, [](cc::StoredPole& p) -> std::string& { return p.phase1X; }),
+        slot(&smslF1Z, cc::Field::PhaseZ, [](cc::StoredPole& p) -> std::string& { return p.phase1Z; }),
+        slot(&smslF3X, cc::Field::PhaseX, [](cc::StoredPole& p) -> std::string& { return p.phase3X; }),
+        slot(&smslF3Z, cc::Field::PhaseZ, [](cc::StoredPole& p) -> std::string& { return p.phase3Z; }),
+        slot(&smslT1X, cc::Field::TopX, [](cc::StoredPole& p) -> std::string& { return p.top1X; }),
+        slot(&smslT1Z, cc::Field::TopZ, [](cc::StoredPole& p) -> std::string& { return p.top1Z; }),
+        slot(&smslT2X, cc::Field::TopX, [](cc::StoredPole& p) -> std::string& { return p.top2X; }),
+        slot(&smslT2Z, cc::Field::TopZ, [](cc::StoredPole& p) -> std::string& { return p.top2Z; }),
+        slot(&smslTillsats, cc::Field::ExtraWeight, [](cc::StoredPole& p) -> std::string& { return p.extraWeightKg; }),
+        slot(&smslHallareLangd, cc::Field::HolderLength, [](cc::StoredPole& p) -> std::string& { return p.topHolderLengthM; }),
+        slot(&smslHallareVikt, cc::Field::HolderWeight, [](cc::StoredPole& p) -> std::string& { return p.topHolderWeightKg; }),
+        slot(&smslKL1, cc::Field::ChainLength, [](cc::StoredPole& p) -> std::string& { return p.chainLengthM[0]; }),
+        slot(&smslKL2, cc::Field::ChainLength, [](cc::StoredPole& p) -> std::string& { return p.chainLengthM[1]; }),
+        slot(&smslKL3, cc::Field::ChainLength, [](cc::StoredPole& p) -> std::string& { return p.chainLengthM[2]; }),
+        slot(&smslKV1, cc::Field::ChainWeight, [](cc::StoredPole& p) -> std::string& { return p.chainWeightKg[0]; }),
+        slot(&smslKV2, cc::Field::ChainWeight, [](cc::StoredPole& p) -> std::string& { return p.chainWeightKg[1]; }),
+        slot(&smslKV3, cc::Field::ChainWeight, [](cc::StoredPole& p) -> std::string& { return p.chainWeightKg[2]; }),
+    };
+
+    // Stolptypen är fri text.
+    if (input == &smslTyp) {
+        std::string type = smslTyp.text();
+        const auto first = type.find_first_not_of(" ");
+        const auto last = type.find_last_not_of(" ");
+        type = first == std::string::npos ? std::string() : type.substr(first, last - first + 1);
+        editClashPole([type](cc::StoredPole& p) { p.poleType = type; });
+        return;
+    }
+
+    const auto found = std::find_if(slots.begin(), slots.end(), [&](const Slot& s) { return s.input == input; });
+    if (found == slots.end())
+        return;
+    const auto value = cc::acceptValue(found->field, input->text());
+    if (!value) {
+        const bool chain = found->field == cc::Field::ChainLength || found->field == cc::Field::ChainWeight;
+        const bool negative = chain && cc::acceptValue(cc::Field::PhaseX, input->text()).has_value();
+        setPoleStatus(negative ? "Kedjans längd och vikt kan inte vara negativa." : "Talet är ogiltigt och sparades inte.");
+        refreshClash();
+        return;
+    }
+
+    // Samma för alla faser: FAS1:s fält skriver alla tre.
+    const bool all = smslKedjaSammaChk.isChecked() && (input == &smslKL1 || input == &smslKV1);
+    const bool lengthRow = input == &smslKL1;
+    const std::string text = *value;
+    editClashPole([&](cc::StoredPole& p) {
+        found->value(p) = text;
+        if (all)
+            for (std::size_t i = 1; i < 3; ++i)
+                (lengthRow ? p.chainLengthM[i] : p.chainWeightKg[i]) = text;
+    });
+}
+
+// Gruppen Linhöjder och Av: spannen bakåt och framåt till grannarna i listan, Av per fas och
+// topplinans Av. Ett länkat värde visas med länksymbolen, ett eget utan, och ett förval som
+// platshållare. Spänn använder inte Av, så de fälten släcks.
+void MainWindow::fillClashLinks(const cc::ListPole& listed, bool tension)
+{
+    namespace lh = kalkyl::lineheight;
+    const bool ro = readOnly();
+    const bool excel = clashSettings_.mode == kalkyl::linecalc::CalcMode::Excel;
+
+    // Ett fält med värdet, länksymbolen, platshållaren och tooltipen efter källan.
+    const auto put = [&](glaze::TextInput& input, glaze::Picture& icon, const cc::ShownValue& v, bool on,
+                         const std::string& linkedTip, const std::string& defaultTip, const std::string& extraTip) {
+        const bool shown = v.source == cc::ValueSource::Linked || v.source == cc::ValueSource::Manual ||
+                           v.source == cc::ValueSource::Fas2;
+        input.setText(on && shown ? showNumber(v.text) : std::string());
+        input.setPlaceholder(on && v.source == cc::ValueSource::Default ? showNumber(v.text) : std::string("–"));
+        const bool linked = on && (v.source == cc::ValueSource::Linked || v.source == cc::ValueSource::Fas2);
+        if (linked)
+            icon.show();
+        else
+            icon.hide();
+        std::string tip;
+        switch (v.source) {
+        case cc::ValueSource::Linked: tip = linkedTip + " Skriv ett eget värde för sammanslagningen."; break;
+        case cc::ValueSource::Manual: tip = "Eget värde för sammanslagningen. Töm fältet för att länka igen."; break;
+        case cc::ValueSource::Fas2: tip = "Stolpens Av FAS2 (kryssrutan Av FAS2)."; break;
+        case cc::ValueSource::Default: tip = defaultTip; break;
+        case cc::ValueSource::Missing: tip = "Saknas. Skriv ett värde."; break;
+        }
+        if (!extraTip.empty())
+            tip += " " + extraTip;
+        input.setToolTip(tip);
+        icon.setToolTip(linkedTip);
+        input.setReadOnly(ro || !on);
+        setOn(input, on);
+    };
+
+    // Spannen till grannarna i listan.
+    const auto at = std::find_if(clashList_.begin(), clashList_.end(),
+                                 [&](const cc::ListPole& lp) { return lp.rowId == listed.rowId; });
+    const std::size_t index = static_cast<std::size_t>(at - clashList_.begin());
+    struct SpanRow {
+        glaze::Label* label;
+        glaze::Picture* phaseIcon;
+        glaze::TextInput* phase;
+        glaze::Picture* topIcon;
+        glaze::TextInput* top;
+    };
+    const std::array<SpanRow, 2> rows = {SpanRow{&smslLhS1Lbl, &smslLhS1FasIkon, &smslLhS1Fas, &smslLhS1ToppIkon, &smslLhS1Topp},
+                                         SpanRow{&smslLhS2Lbl, &smslLhS2FasIkon, &smslLhS2Fas, &smslLhS2ToppIkon, &smslLhS2Topp}};
+    for (std::size_t k = 0; k < 2; ++k) {
+        const bool back = k == 0;
+        const bool exists = at != clashList_.end() && (back ? index > 0 : index + 1 < clashList_.size());
+        clashFormSpans_[k] = {};
+        cc::SpanValues values;
+        std::string label = back ? "Inget spann bakåt" : "Inget spann framåt";
+        if (exists) {
+            const cc::ListPole& other = clashList_[back ? index - 1 : index + 1];
+            clashFormSpans_[k] = lh::spanKey(other.rowId, listed.rowId);
+            values = cc::spanValues(clashFormSpans_[k], clashSpans_, clashHeights_);
+            label = back ? other.label + "–" + listed.label : listed.label + "–" + other.label;
+        }
+        rows[k].label->setText(label);
+        const std::string defaultTip = "Saknas i fliken Linhöjder. Förvalet 25,0 m används.";
+        put(*rows[k].phase, *rows[k].phaseIcon, values.phaseHeight, exists,
+            "Länkat ur fliken Linhöjder (linhöjd faslina för beräkning av sammanslagning).", defaultTip, "");
+        put(*rows[k].top, *rows[k].topIcon, values.topHeight, exists, "Länkat ur fliken Linhöjder (topplinan).",
+            defaultTip, "");
+    }
+
+    // Av per fas och topplinans Av.
+    const auto& after = afterGrid_->rows();
+    const cc::StoredPole pole = storedPoleOf(listed.rowId);
+    cc::PoleValues values;
+    if (listed.row >= 0 && static_cast<std::size_t>(listed.row) < after.size())
+        values = cc::poleValues(after[static_cast<std::size_t>(listed.row)], &pole, clashHeights_);
+    const std::string spanTip = tension ? "Spännkedja: Av används inte." : "";
+    const std::string outerTip = "Läget Excel räknar FAS1 och FAS3 med det största av deras Av, som ytterfaserna i Linhöjder.";
+    const std::array<glaze::TextInput*, 3> avInputs = {&smslAvF1, &smslAvF2, &smslAvF3};
+    const std::array<glaze::Picture*, 3> avIcons = {&smslAvF1Ikon, &smslAvF2Ikon, &smslAvF3Ikon};
+    for (std::size_t f = 0; f < 3; ++f) {
+        const std::string fas = "Av Fas" + std::to_string(f + 1);
+        put(*avInputs[f], *avIcons[f], values.av[f], !tension, "Länkat ur Stolptabell efter (" + fas + ").", "",
+            tension ? spanTip : (f != 1 && excel ? outerTip : ""));
+    }
+    const bool fas2 = pole.topAvFromFas2;
+    put(smslTopAv, smslTopAvIkon, values.topAv, !tension, "Länkat ur fliken Linhöjder (topplinans Av).",
+        "Saknas i fliken Linhöjder. Av FAS2 används.",
+        tension ? spanTip : "Används bara i läget Ny; läget Excel använder Av FAS2 som arket.");
+    if (fas2)
+        smslTopAv.setReadOnly(true);
+    smslTopAvFas2Chk.setChecked(fas2);
+    setOn(smslTopAvFas2Chk, !ro && !tension);
+}
+
+// Ett länkat fält: tom text tar bort det egna värdet (länkat igen), samma tal som det länkade
+// ändrar inget, och annat sparas som eget värde i clash_span (linhöjderna) eller clash_pole (Av).
+void MainWindow::smslLankCommitted(glaze::Widget* sender, glaze::ChangeArgs&)
+{
+    namespace lh = kalkyl::lineheight;
+    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+        return;
+    const auto* input = static_cast<const glaze::TextInput*>(sender);
+
+    // Sant när det nya värdet är samma tal som det som visas länkat.
+    const auto sameAsLinked = [](const cc::ShownValue& shown, const std::string& value) {
+        if (shown.source != cc::ValueSource::Linked && shown.source != cc::ValueSource::Fas2)
+            return false;
+        const auto a = storedNumber(shown.text);
+        const auto b = storedNumber(value);
+        return a && b && *a == *b;
+    };
+
+    // Linhöjderna per spann.
+    const std::array<std::pair<const glaze::TextInput*, std::pair<std::size_t, bool>>, 4> spanInputs = {
+        std::pair{&smslLhS1Fas, std::pair{std::size_t{0}, false}}, std::pair{&smslLhS1Topp, std::pair{std::size_t{0}, true}},
+        std::pair{&smslLhS2Fas, std::pair{std::size_t{1}, false}}, std::pair{&smslLhS2Topp, std::pair{std::size_t{1}, true}}};
+    for (const auto& [field, where] : spanInputs) {
+        if (field != input)
+            continue;
+        const lh::SpanKey key = clashFormSpans_[where.first];
+        if (!lh::isValidKey(key))
+            return;
+        const auto value = cc::acceptValue(cc::Field::LineHeight, input->text());
+        if (!value) {
+            setPoleStatus("Linhöjden måste vara ett tal som är 0 eller större, till exempel 12,3. Värdet ändrades inte.");
+            refreshClash();
+            return;
+        }
+        const cc::SpanValues shown = cc::spanValues(key, clashSpans_, clashHeights_);
+        cc::StoredSpan span{key, {}, {}};
+        for (const auto& s : clashSpans_)
+            if (s.key == key)
+                span = s;
+        std::string& own = where.second ? span.topHeightM : span.phaseHeightM;
+        if (value->empty())
+            own.clear();
+        else if (!sameAsLinked(where.second ? shown.topHeight : shown.phaseHeight, *value))
+            own = *value;
+        const auto saved = kalkyl::projectdb::setClashSpan(*project_, span);
+        if (!saved) {
+            if (saved.error().code == kalkyl::core::ErrorCode::NotFound) {
+                setPoleStatus(saved.error().message);
+            } else {
+                gfx::log("Linhöjden kunde inte sparas: %s", saved.error().detail.c_str());
+                glaze::messageBox(*this, "Linhöjden kunde inte sparas." + kNl + saved.error().message, "Kalkyl",
+                                  glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
+            }
+        } else {
+            updateTitle();
+        }
+        refreshClash();
+        return;
+    }
+
+    // Av per fas och topplinans Av.
+    const std::array<const glaze::TextInput*, 4> avInputs = {&smslAvF1, &smslAvF2, &smslAvF3, &smslTopAv};
+    const auto found = std::find(avInputs.begin(), avInputs.end(), input);
+    if (found == avInputs.end())
+        return;
+    const std::size_t which = static_cast<std::size_t>(found - avInputs.begin());
+    const auto value = cc::acceptValue(cc::Field::Av, input->text());
+    if (!value) {
+        setPoleStatus("Av måste vara ett tal, till exempel 265,9. Värdet ändrades inte.");
+        refreshClash();
+        return;
+    }
+    const auto listed = std::find_if(clashList_.begin(), clashList_.end(),
+                                     [&](const cc::ListPole& lp) { return lp.rowId == clashSelected_; });
+    const auto& after = afterGrid_->rows();
+    if (listed == clashList_.end() || listed->row < 0 || static_cast<std::size_t>(listed->row) >= after.size())
+        return;
+    const cc::StoredPole pole = storedPoleOf(clashSelected_);
+    const cc::PoleValues shown = cc::poleValues(after[static_cast<std::size_t>(listed->row)], &pole, clashHeights_);
+    const cc::ShownValue& current = which < 3 ? shown.av[which] : shown.topAv;
+    const std::string text = *value;
+    const bool keepLinked = !text.empty() && sameAsLinked(current, text);
+    editClashPole([&](cc::StoredPole& p) {
+        std::string& own = which < 3 ? p.avM[which] : p.topAvM;
+        own = keepLinked ? std::string() : text;
+    });
+}
+
+// Kryssrutan Av FAS2: topplinans Av blir stolpens Av FAS2 (eller länkas igen när den kryssas av).
+void MainWindow::smslTopAvFas2ChkChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+        return;
+    const bool on = smslTopAvFas2Chk.isChecked();
+    editClashPole([on](cc::StoredPole& p) { p.topAvFromFas2 = on; });
+}
+
+// Hämta geometri (SvK): skriver de åtta geometrivärdena och stolptypen i en skrivning.
+void MainWindow::smslSvkDropChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+        return;
+    const int index = smslSvkDrop.selectedIndex();
+    const auto& geometries = cc::svkGeometries();
+    if (index < 0 || static_cast<std::size_t>(index) >= geometries.size())
+        return;
+    const cc::SvkGeometry geometry = geometries[static_cast<std::size_t>(index)];
+    editClashPole([&](cc::StoredPole& p) {
+        p.poleType = std::string(geometry.name);
+        p.phase1X = canonicalNumber(geometry.phase1.xM);
+        p.phase1Z = canonicalNumber(geometry.phase1.zM);
+        p.phase3X = canonicalNumber(geometry.phase3.xM);
+        p.phase3Z = canonicalNumber(geometry.phase3.zM);
+        p.top1X = canonicalNumber(geometry.top1.xM);
+        p.top1Z = canonicalNumber(geometry.top1.zM);
+        p.top2X = canonicalNumber(geometry.top2.xM);
+        p.top2Z = canonicalNumber(geometry.top2.zM);
+    });
+}
+
+// Häng eller Spänn för den valda stolpen. Vid Spänn låses kedjans fält och tillsatsvikten.
+void MainWindow::smslKedjaChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+        return;
+    const auto chain = smslSpannRadio.isChecked() ? cc::Chain::Tension : cc::Chain::Suspension;
+    editClashPole([chain](cc::StoredPole& p) { p.chain = chain; });
+}
+
+// Samma för alla faser: ikryssad skriver FAS1:s längd och vikt till FAS2 och FAS3. Avkryssad låser
+// upp alla sex fälten, och valet kommer ihåg att rutan är avkryssad också när värdena är lika.
+void MainWindow::smslKedjaSammaChkChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (clashFilling_ || readOnly() || clashSelected_ <= 0)
+        return;
+    if (smslKedjaSammaChk.isChecked()) {
+        clashChainSame_.erase(clashSelected_);
+        editClashPole([](cc::StoredPole& p) {
+            for (std::size_t i = 1; i < 3; ++i) {
+                p.chainLengthM[i] = p.chainLengthM[0];
+                p.chainWeightKg[i] = p.chainWeightKg[0];
+            }
+        });
+    } else {
+        clashChainSame_[clashSelected_] = false;
+        fillClashForm();
+    }
+}
+
+// Valet i spannlistan: Visa spannet… och tooltipen följer.
+void MainWindow::smslSpannListaChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    updateClashSpanTip();
+}
+
+// Dubbelklick eller Enter i spannlistan öppnar detaljerna för spannet.
+void MainWindow::smslSpannListaActivated(glaze::Widget*, glaze::ActivateArgs&)
+{
+    glaze::ClickArgs click;
+    smslVisaBtnClicked(nullptr, click);
+}
+
+// Visa spannet…: öppnar ClashSpanDialog för det valda spannet när det har ett svar.
+void MainWindow::smslVisaBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    const int selected = smslSpannLista.selectedIndex();
+    if (selected < 0 || static_cast<std::size_t>(selected) >= clashPlan_.size())
+        return;
+    const auto& span = clashPlan_[static_cast<std::size_t>(selected)];
+    const auto it = clashCache_.find(span.signature);
+    if (span.state != cc::SpanState::Ready || it == clashCache_.end() || !it->second.result)
+        return;
+    ClashSpanDialog dlg;
+    dlg.setSpan(span, it->second);
+    dlg.run(*this);
+}
+
+// Sparar den valda stolpens post efter att edit ändrat den. Ett fel visas (en försvunnen rad i
+// statusraden, andra fel i en ruta). Fliken läses om efteråt, så att fälten visar det sparade.
+bool MainWindow::editClashPole(const std::function<void(cc::StoredPole&)>& edit)
+{
+    if (clashSelected_ <= 0)
+        return false;
+    cc::StoredPole pole = storedPoleOf(clashSelected_);
+    pole.rowId = clashSelected_;
+    edit(pole);
+    const auto saved = kalkyl::projectdb::setClashPole(*project_, pole);
+    if (!saved) {
+        if (saved.error().code == kalkyl::core::ErrorCode::NotFound) {
+            setPoleStatus(saved.error().message);
+        } else {
+            gfx::log("Stolpens värden kunde inte sparas: %s", saved.error().detail.c_str());
+            glaze::messageBox(*this, "Stolpens värden kunde inte sparas." + kNl + saved.error().message, "Kalkyl",
+                              glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
+        }
+        refreshClash();
+        return false;
+    }
+    updateTitle();
+    refreshClash();
+    return true;
+}
+
+// Sparar de gemensamma värdena efter att edit ändrat dem, med samma felhantering som stolpen.
+bool MainWindow::editClashSettings(const std::function<void(cc::StoredSettings&)>& edit)
+{
+    cc::StoredSettings settings = clashSettings_;
+    edit(settings);
+    const auto saved = kalkyl::projectdb::setClashSettings(*project_, settings);
+    if (!saved) {
+        gfx::log("Sammanslagningens inställningar kunde inte sparas: %s", saved.error().detail.c_str());
+        glaze::messageBox(*this, "Inställningen kunde inte sparas." + kNl + saved.error().message, "Kalkyl",
+                          glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
+        refreshClash();
+        return false;
+    }
+    updateTitle();
+    refreshClash();
+    return true;
 }

@@ -22,6 +22,16 @@ kalkyl_add_test(load_cases load_cases_test.cpp kalkyl_linecalc)
 kalkyl_add_test(linecalc_facit linecalc_facit_test.cpp kalkyl_linecalc)
 kalkyl_add_test(linecalc_excel linecalc_excel_test.cpp kalkyl_linecalc)
 
+# Sammanslagningen: lastfallen, beräkningen, indatat och facit. clashcalc_sample och clashcalc_facit är
+# samma program som clashcalc med ett argument. Provet är preliminärt och facit hoppas över (77) utan facitfil.
+kalkyl_add_test(clash_cases clash_cases_test.cpp kalkyl_linecalc)
+kalkyl_add_test(clashcalc clashcalc_test.cpp kalkyl_clashcalc kalkyl_linecalc)
+kalkyl_add_test(clash_input clash_input_test.cpp kalkyl_clashcalc kalkyl_lineheight kalkyl_poletable kalkyl_linecalc kalkyl_tabletext)
+add_test(NAME clashcalc_sample COMMAND kalkyl_clashcalc_test sample)
+set_tests_properties(clashcalc_sample PROPERTIES LABELS preliminar)
+add_test(NAME clashcalc_facit COMMAND kalkyl_clashcalc_test facit)
+set_tests_properties(clashcalc_facit PROPERTIES SKIP_RETURN_CODE 77)
+
 # Plattform och databaser.
 kalkyl_add_test(platform platform_test.cpp kalkyl_platform)
 kalkyl_add_test(association association_test.cpp kalkyl_platform)
@@ -48,3 +58,9 @@ kalkyl_add_test(polegrid polegrid_test.cpp kalkyl_polegrid kalkyl_automode kalky
 kalkyl_add_test(lineheightsheet lineheightsheet_test.cpp kalkyl_lineheightsheet kalkyl_lineheight)
 target_compile_definitions(kalkyl_lineheightsheet_test PRIVATE KALKYL_PROV_DIR="${CMAKE_BINARY_DIR}/prov")
 set_tests_properties(lineheightsheet PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+
+# Ritningen av stolpens geometri i Sammanslagning: buildDrawing utan fönster och två bilder i ett dolt
+# fönster (geometri.png och geometri_spann.png i <build>/prov, hoppas över utan skärm).
+kalkyl_add_test(clashgeometryview clashgeometryview_test.cpp kalkyl_clashgeometryview)
+target_compile_definitions(kalkyl_clashgeometryview_test PRIVATE KALKYL_PROV_DIR="${CMAKE_BINARY_DIR}/prov")
+set_tests_properties(clashgeometryview PROPERTIES TIMEOUT 30)

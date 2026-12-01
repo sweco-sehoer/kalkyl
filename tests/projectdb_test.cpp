@@ -517,24 +517,62 @@ bool publishNow(projectdb::ProjectDb& p)
     return true;
 }
 
-// SQL-frågan som räknar de nitton tabellerna i schemat.
-const char* const kNineteenTablesSql =
+// Ett fullständigt per stolpe-indata för raden med id row, med typen som skiljer posterna åt.
+clashcalc::StoredPole fullClashPole(std::int64_t row, const char* type = "Portal")
+{
+    clashcalc::StoredPole s;
+    s.rowId = row;
+    s.chain = clashcalc::Chain::Tension;
+    s.poleType = type;
+    s.phase1X = "-3.5";
+    s.phase1Z = "0.25";
+    s.phase3X = "3.5";
+    s.phase3Z = "0";
+    s.top1X = "-2.1";
+    s.top1Z = "4.5";
+    s.top2X = "2.1";
+    s.top2Z = "4.5";
+    s.extraWeightKg = "12";
+    s.chainLengthM = {"2.1", "2.2", "2.3"};
+    s.chainWeightKg = {"30", "31", "32"};
+    s.topHolderLengthM = "1.5";
+    s.topHolderWeightKg = "120";
+    s.sameSwingAsConductor = true;
+    s.avM = {"270.5", "271", "-1.5"};
+    s.topAvM = "265.90";
+    s.topAvFromFas2 = true;
+    return s;
+}
+
+// Det gemensamma indatat med alla fält ifyllda.
+clashcalc::StoredSettings fullClashSettings()
+{
+    clashcalc::StoredSettings s;
+    s.mode = clashcalc::CalcMode::Excel;
+    s.voltageKv = "245";
+    s.bundleHorizontalM = "0.4";
+    s.bundleVerticalM = "0.6";
+    return s;
+}
+
+// SQL-frågan som räknar de tjugotvå tabellerna i schemat.
+const char* const kSchemaTablesSql =
     "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('project', "
     "'project_conductor', 'doc_value', 'normal_span', 'normal_span_pole', 'doc_normal_span', "
     "'line_calc', 'line_calc_case', 'doc_line_calc', 'pole_before', 'pole_after', 'auto_mode', "
     "'auto_calc', 'pole_import', 'pole_import_column', 'pole_import_row', 'pole_import_cell', "
-    "'line_height_span', 'line_height_pole')";
+    "'line_height_span', 'line_height_pole', 'clash_settings', 'clash_pole', 'clash_span')";
 
-// Ett nytt projekt har alla nitton tabellerna i schemat.
+// Ett nytt projekt har alla tjugotvå tabellerna i schemat.
 void testSchemaTables()
 {
     auto created = projectdb::ProjectDb::create(join(g_share, "Tabeller.kalkyl"), "Tabeller", options());
     CHECK(created.ok());
     if (!created.ok())
         return;
-    CHECK(countIn(created.value(), kNineteenTablesSql) == 19);
+    CHECK(countIn(created.value(), kSchemaTablesSql) == 22);
     CHECK(countIn(created.value(), "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 9);
+    CHECK(projectdb::kSchemaVersion == 12);
 }
 
 // Skapar en projektfil med bara tabellen project, som i v0.1.0, och angiven user_version.
@@ -575,7 +613,7 @@ void testMigrateFromV010()
         CHECK(p.info().createdUtc == "2026-11-23T12:00:00Z");
         CHECK(p.info().createdWith == "Kalkyl 0.1.0");
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kNineteenTablesSql) == 19);
+        CHECK(countIn(p, kSchemaTablesSql) == 22);
         CHECK(projectdb::setDocValue(p, {"temp_max", "45", "Migrerad"}).ok());
         CHECK(publishNow(p));
         p.close();
@@ -1207,7 +1245,7 @@ void testMigrateFromV020()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kNineteenTablesSql) == 19);
+        CHECK(countIn(p, kSchemaTablesSql) == 22);
         checkV020Data(p);
 
         auto none = projectdb::lineCalcs(p);
@@ -2279,7 +2317,7 @@ void testMigrateFromV040()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kNineteenTablesSql) == 19);
+        CHECK(countIn(p, kSchemaTablesSql) == 22);
         CHECK(countIn(p, "SELECT count(*) FROM pole_import") == 0);
         {
             auto none = projectdb::lastPoleImport(p);
@@ -2373,7 +2411,7 @@ INSERT INTO auto_mode(stage, enabled, phase_from, phase_to) VALUES ('before', 0,
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(countIn(p, kNineteenTablesSql) == 19);
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
     CHECK(countIn(p, "SELECT count(*) FROM pole_import_cell") == 0);
     auto none = projectdb::lastPoleImport(p);
     CHECK(none.ok() && !none.value().has_value());
@@ -2421,7 +2459,7 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262'),
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(countIn(p, kNineteenTablesSql) == 19);
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
     checkV040Data(p, false);
     auto after = projectdb::poles(p, Stage::After);
     CHECK(after.ok() && after.value().size() == 2);
@@ -2553,7 +2591,7 @@ void testMigrateFromV030()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kNineteenTablesSql) == 19);
+        CHECK(countIn(p, kSchemaTablesSql) == 22);
         checkV030Data(p);
         auto none = projectdb::polesBefore(p);
         CHECK(none.ok() && none.value().empty());
@@ -3419,6 +3457,11 @@ void testReadOnlyWrites()
     CHECK(projectdb::setSpanHeight(p, lineheight::spanKey(1, 2), lineheight::Part::Outer, "12.3").error().code ==
           ErrorCode::AccessDenied);
     CHECK(projectdb::setTopAv(p, 1, "265.9").error().code == ErrorCode::AccessDenied);
+    CHECK(projectdb::setClashSettings(p, clashcalc::StoredSettings{}).error().code == ErrorCode::AccessDenied);
+    clashcalc::StoredPole clashPole;
+    clashPole.rowId = 1;
+    clashPole.poleType = "Portal";
+    CHECK(projectdb::setClashPole(p, clashPole).error().code == ErrorCode::AccessDenied);
     CHECK(!p.isModified());
     CHECK(p.revision() == 0);
     auto spans = projectdb::normalSpans(p);
@@ -3654,6 +3697,14 @@ void testRevision()
     // Importen av en stolptabell är en skrivning, med synkningen i samma transaktion.
     CHECK(projectdb::importPolesBefore(p, tenDecimalRows(), sampleRecord(tenDecimalRows())).ok());
     CHECK(p.revision() == 9);
+
+    // Sammanslagningens indata är skrivningar med en uppräkning var. En vägrad skrivning räknar inte upp.
+    CHECK(projectdb::setClashSettings(p, fullClashSettings()).ok());
+    CHECK(p.revision() == 10);
+    CHECK(projectdb::setClashPole(p, fullClashPole(1)).ok());
+    CHECK(p.revision() == 11);
+    CHECK(!projectdb::setClashPole(p, fullClashPole(99)).ok());
+    CHECK(p.revision() == 11);
 }
 
 // ---- Radernas id och linhöjderna ----
@@ -3979,8 +4030,8 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262', '362', 
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 9);
-    CHECK(countIn(p, kNineteenTablesSql) == 19);
+    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE row_id = position + 1") == 3);
     CHECK(countIn(p, "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'pole_after_row_id'") == 1);
     CHECK(countIn(p, "SELECT count(*) FROM line_height_span") == 0);
@@ -4054,8 +4105,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (3, '265.9');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 9);
-    CHECK(countIn(p, kNineteenTablesSql) == 19);
+    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_after') WHERE name = 'coord_z_fas2'") == 1);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_before') WHERE name = 'coord_z_fas2'") == 0);
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NULL") == 3);
@@ -4175,6 +4226,743 @@ void testPoleZFas2()
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NOT NULL") == 0);
 }
 
+// ---- Sammanslagningens indata ----
+
+// Sammanslagningens indata per stolpe som de ligger i projektet.
+std::vector<clashcalc::StoredPole> clashPolesOf(projectdb::ProjectDb& p)
+{
+    auto s = projectdb::clashPoles(p);
+    CHECK(s.ok());
+    return s.ok() ? s.value() : std::vector<clashcalc::StoredPole>{};
+}
+
+// Raderna i posterna, i ordning.
+std::vector<std::int64_t> clashIds(projectdb::ProjectDb& p)
+{
+    std::vector<std::int64_t> ids;
+    for (const clashcalc::StoredPole& pole : clashPolesOf(p))
+        ids.push_back(pole.rowId);
+    return ids;
+}
+
+// Förvalen utan rad, tur och retur, Invalid för ett ogiltigt tal och en ogiltig spänningsnivå utan
+// ändring, tom spänningsnivå, och AccessDenied i ett skrivskyddat projekt.
+void testClashSettings()
+{
+    const std::string path = join(g_share, "Sammanslagning inställningar.kalkyl");
+    {
+        auto created = projectdb::ProjectDb::create(path, "Sammanslagning inställningar", options());
+        CHECK(created.ok());
+        if (!created.ok())
+            return;
+        projectdb::ProjectDb& p = created.value();
+        auto defaults = projectdb::clashSettings(p);
+        CHECK(defaults.ok() && defaults.value() == clashcalc::StoredSettings{});
+        CHECK(defaults.ok() && defaults.value().mode == clashcalc::CalcMode::New);
+        CHECK(countIn(p, "SELECT count(*) FROM clash_settings") == 0);
+
+        const clashcalc::StoredSettings full = fullClashSettings();
+        CHECK(projectdb::setClashSettings(p, full).ok());
+        auto back = projectdb::clashSettings(p);
+        CHECK(back.ok() && back.value() == full);
+        CHECK(countIn(p, "SELECT count(*) FROM clash_settings") == 1);
+
+        // Ogiltigt ger Invalid och lämnar raden som den var.
+        clashcalc::StoredSettings bad = full;
+        bad.bundleHorizontalM = "abc";
+        CHECK(projectdb::setClashSettings(p, bad).error().code == ErrorCode::Invalid);
+        bad = full;
+        bad.voltageKv = "400";
+        CHECK(projectdb::setClashSettings(p, bad).error().code == ErrorCode::Invalid);
+        bad = full;
+        bad.bundleVerticalM = "-1";
+        CHECK(projectdb::setClashSettings(p, bad).error().code == ErrorCode::Invalid);
+        bad = full;
+        bad.bundleHorizontalM = "1,5";
+        CHECK(projectdb::setClashSettings(p, bad).error().code == ErrorCode::Invalid);
+        back = projectdb::clashSettings(p);
+        CHECK(back.ok() && back.value() == full);
+
+        // Alla fem spänningsnivåerna och en tom går att spara, och läget Ny sparas som Ny.
+        for (const char* kv : {"72.5", "145", "170", "245", "420", ""}) {
+            clashcalc::StoredSettings s = full;
+            s.voltageKv = kv;
+            s.mode = clashcalc::CalcMode::New;
+            CHECK(projectdb::setClashSettings(p, s).ok());
+            back = projectdb::clashSettings(p);
+            CHECK(back.ok() && back.value() == s);
+        }
+        CHECK(countIn(p, "SELECT count(*) FROM clash_settings") == 1);
+        CHECK(projectdb::setClashSettings(p, full).ok());
+        CHECK(publishNow(p));
+        p.close();
+    }
+    auto opened = projectdb::ProjectDb::open(path, options(projectdb::Access::ReadOnly));
+    CHECK(opened.ok());
+    if (!opened.ok())
+        return;
+    projectdb::ProjectDb& ro = opened.value();
+    auto back = projectdb::clashSettings(ro);
+    CHECK(back.ok() && back.value() == fullClashSettings());
+    CHECK(projectdb::setClashSettings(ro, clashcalc::StoredSettings{}).error().code == ErrorCode::AccessDenied);
+    CHECK(projectdb::setClashPole(ro, fullClashPole(1)).error().code == ErrorCode::AccessDenied);
+    CHECK(ro.revision() == 0);
+    back = projectdb::clashSettings(ro);
+    CHECK(back.ok() && back.value() == fullClashSettings());
+}
+
+// Tur och retur för posterna, en tom post tas bort, NotFound för en rad som inte finns och för en
+// helt tom rad, och Invalid för id 0 och ogiltiga tal.
+void testClashPoles()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Sammanslagning poster", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+    CHECK(clashPolesOf(p).empty());
+    CHECK(projectdb::setPoles(p, Stage::After, twelveRows()).ok());
+
+    CHECK(projectdb::setClashPole(p, fullClashPole(3)).ok());
+    std::vector<clashcalc::StoredPole> stored = clashPolesOf(p);
+    CHECK(stored.size() == 1 && stored[0] == fullClashPole(3));
+    CHECK(projectdb::setClashPole(p, fullClashPole(1, "Annan")).ok());
+    stored = clashPolesOf(p);
+    CHECK(stored.size() == 2 && stored[0].rowId == 1 && stored[1].rowId == 3);
+    CHECK(stored.size() == 2 && stored[0] == fullClashPole(1, "Annan"));
+
+    // Hela posten ersätts, och bara delvis ifyllda poster med tomma fält sparas som de är.
+    clashcalc::StoredPole partial;
+    partial.rowId = 3;
+    partial.phase1X = "1.25";
+    CHECK(projectdb::setClashPole(p, partial).ok());
+    stored = clashPolesOf(p);
+    CHECK(stored.size() == 2 && stored[1] == partial);
+    clashcalc::StoredPole typeOnly;
+    typeOnly.rowId = 4;
+    typeOnly.poleType = "Portal";
+    CHECK(projectdb::setClashPole(p, typeOnly).ok());
+    clashcalc::StoredPole tensionOnly;
+    tensionOnly.rowId = 5;
+    tensionOnly.chain = clashcalc::Chain::Tension;
+    CHECK(projectdb::setClashPole(p, tensionOnly).ok());
+    CHECK((clashIds(p) == std::vector<std::int64_t>{1, 3, 4, 5}));
+
+    // En tom post (Häng, ingen stolptyp, inga tal) tar bort posten, också när den inte fanns.
+    clashcalc::StoredPole empty;
+    empty.rowId = 3;
+    CHECK(clashcalc::isEmptyPole(empty));
+    CHECK(projectdb::setClashPole(p, empty).ok());
+    empty.rowId = 7;
+    CHECK(projectdb::setClashPole(p, empty).ok());
+    CHECK((clashIds(p) == std::vector<std::int64_t>{1, 4, 5}));
+
+    // NotFound: en rad som inte finns och en helt tom rad.
+    CHECK(projectdb::setClashPole(p, fullClashPole(99)).error().code == ErrorCode::NotFound);
+    CHECK(projectdb::setClashPole(p, fullClashPole(99)).error().message ==
+          "Raden finns inte längre i Stolptabell efter.");
+    std::vector<poletable::PoleRow> rows = afterRows(p);
+    rows.insert(rows.begin() + 5, poletable::PoleRow{});
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    rows = afterRows(p);
+    CHECK(rows.size() == 13 && rows[5].id == 13 && poletable::isEmptyRow(rows[5]));
+    CHECK(projectdb::setClashPole(p, fullClashPole(13)).error().code == ErrorCode::NotFound);
+
+    // Invalid: id 0, id under 0 och ogiltiga tal, och inget ändras.
+    const std::uint64_t revision = p.revision();
+    CHECK(projectdb::setClashPole(p, fullClashPole(0)).error().code == ErrorCode::Invalid);
+    CHECK(projectdb::setClashPole(p, fullClashPole(-2)).error().code == ErrorCode::Invalid);
+    clashcalc::StoredPole bad = fullClashPole(2);
+    bad.phase1X = "abc";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    bad = fullClashPole(2);
+    bad.chainLengthM[1] = "-2";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    bad = fullClashPole(2);
+    bad.chainWeightKg[2] = "3,5";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    bad = fullClashPole(2);
+    bad.extraWeightKg = "1e3";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    bad = fullClashPole(2);
+    bad.topHolderLengthM = "-0.1";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    bad = fullClashPole(2);
+    bad.topHolderWeightKg = "1,5";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    bad = fullClashPole(2);
+    bad.avM[1] = "abc";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    bad = fullClashPole(2);
+    bad.topAvM = "265,9";
+    CHECK(projectdb::setClashPole(p, bad).error().code == ErrorCode::Invalid);
+    CHECK((clashIds(p) == std::vector<std::int64_t>{1, 4, 5}));
+    CHECK(p.revision() == revision);
+
+    // Bara egna Av eller kryssrutan Av FAS2 är en post som sparas (inte tom).
+    clashcalc::StoredPole avOnly;
+    avOnly.rowId = 6;
+    avOnly.avM[2] = "-3";
+    CHECK(!clashcalc::isEmptyPole(avOnly));
+    CHECK(projectdb::setClashPole(p, avOnly).ok());
+    clashcalc::StoredPole fas2Only;
+    fas2Only.rowId = 7;
+    fas2Only.topAvFromFas2 = true;
+    CHECK(projectdb::setClashPole(p, fas2Only).ok());
+    stored = clashPolesOf(p);
+    CHECK((clashIds(p) == std::vector<std::int64_t>{1, 4, 5, 6, 7}));
+    CHECK(stored.size() == 5 && stored[3] == avOnly && stored[4] == fas2Only);
+    avOnly.avM[2].clear();
+    CHECK(projectdb::setClashPole(p, avOnly).ok());
+    fas2Only.topAvFromFas2 = false;
+    CHECK(projectdb::setClashPole(p, fas2Only).ok());
+    CHECK((clashIds(p) == std::vector<std::int64_t>{1, 4, 5}));
+
+    // Topplinans Av skrivs med setTopAv och ligger kvar i line_height_pole.
+    CHECK(projectdb::setTopAv(p, 1, "265.9").ok());
+    CHECK(storedOf(p).topAv.count(1) == 1);
+}
+
+// Posterna följer Stolptabell efter: en raderad rad och en tömd rad tar sin post med sig, ett nytt
+// Stolpnr, en infogad rad och enskilda tomma celler låter posterna stå kvar, kopieringen från före
+// tömmer clash_pole men inte clash_settings, och före, importen, sträckorna, Dokumentation och
+// linhöjderna rör ingenting.
+void testClashFollowAfter()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Sammanslagning följer efter", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+    CHECK(projectdb::setPoles(p, Stage::After, twelveRows()).ok());
+    std::vector<poletable::PoleRow> rows = afterRows(p);
+    CHECK(rows.size() == 12 && rows[1].id == 2 && rows[5].id == 6);
+    for (std::int64_t id : {2, 4, 6, 8})
+        CHECK(projectdb::setClashPole(p, fullClashPole(id, ("Typ " + std::to_string(id)).c_str())).ok());
+    CHECK(projectdb::setClashSettings(p, fullClashSettings()).ok());
+    CHECK(projectdb::setTopAv(p, 4, "265.9").ok());
+    const std::vector<clashcalc::StoredPole> base = clashPolesOf(p);
+    CHECK(base.size() == 4);
+
+    // 1. Nytt Stolpnr, dubblett och tomt Stolpnr: allt står kvar.
+    rows[1].pole = "ST0375A";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(clashPolesOf(p) == base);
+    rows[3].pole = rows[2].pole;
+    rows[4].pole = "";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(clashPolesOf(p) == base);
+    rows[3].pole = "ST0377";
+    rows[4].pole = "ST0378";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(clashPolesOf(p) == base);
+
+    // 2. En infogad tom rad och en infogad rad med data: posterna står kvar på sina id.
+    rows.insert(rows.begin() + 2, poletable::PoleRow{});
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(clashPolesOf(p) == base);
+    rows = afterRows(p);
+    CHECK(rows.size() == 13 && rows[2].id == 13);
+    rows[2].pole = "ST0376A";
+    rows[2].av = "300";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(clashPolesOf(p) == base);
+
+    // 3. Ett enskilt fält töms (raden har kvar data): posten står kvar.
+    rows = afterRows(p);
+    rows[1].av = "";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(clashPolesOf(p) == base);
+
+    // 4. Raden med id 4 raderas: dess post och topplinans Av försvinner, de andra står kvar.
+    rows = afterRows(p);
+    const auto at4 = std::find_if(rows.begin(), rows.end(), [](const poletable::PoleRow& r) { return r.id == 4; });
+    CHECK(at4 != rows.end());
+    if (at4 == rows.end())
+        return;
+    rows.erase(at4);
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK((clashIds(p) == std::vector<std::int64_t>{2, 6, 8}));
+    CHECK(storedOf(p).topAv.count(4) == 0);
+
+    // 5. Raden med id 6 töms helt (id kvar): posten försvinner.
+    rows = afterRows(p);
+    for (poletable::PoleRow& row : rows) {
+        if (row.id == 6) {
+            row = poletable::PoleRow{};
+            row.id = 6;
+        }
+    }
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK((clashIds(p) == std::vector<std::int64_t>{2, 8}));
+
+    // 6. Före, importen, sträckorna, Dokumentation, linhöjderna och inställningen rör ingenting.
+    const std::vector<clashcalc::StoredPole> remaining = clashPolesOf(p);
+    CHECK(projectdb::setPolesBefore(p, tenDecimalRows()).ok());
+    CHECK(clashPolesOf(p) == remaining);
+    CHECK(projectdb::importPolesBefore(p, tenDecimalRows(), sampleRecord(tenDecimalRows())).ok());
+    CHECK(clashPolesOf(p) == remaining);
+    CHECK(projectdb::setAutoSettings(p, Stage::After, standardSettings()).ok());
+    CHECK(clashPolesOf(p) == remaining);
+    CHECK(projectdb::setDocValue(p, {"temp_max", "60", ""}).ok());
+    CHECK(clashPolesOf(p) == remaining);
+    CHECK(projectdb::setSpanHeight(p, lineheight::spanKey(8, 9), lineheight::Part::Outer, "12.3").ok());
+    CHECK(clashPolesOf(p) == remaining);
+    auto settings = projectdb::clashSettings(p);
+    CHECK(settings.ok() && settings.value() == fullClashSettings());
+
+    // 7. Kopieringen från före tömmer posterna men inte den gemensamma raden.
+    CHECK(projectdb::copyBeforeToAfter(p).ok());
+    CHECK(clashPolesOf(p).empty());
+    CHECK(countIn(p, "SELECT count(*) FROM clash_pole") == 0);
+    settings = projectdb::clashSettings(p);
+    CHECK(settings.ok() && settings.value() == fullClashSettings());
+    CHECK(countIn(p, "SELECT count(*) FROM clash_settings") == 1);
+}
+
+// Linorna ur Dokumentation: faslinan med aₙ ur den automatiska normalspannsberäkningen, en
+// saknad topplina vänster ger ingen topplina, Samma ger top2 = top1, en egen topplina höger ger sin
+// egen top2, och Konfigurationen ger Bundle (Quadruplex och okänt ger tomt svar).
+void testClashLines()
+{
+    // Rena fall med handbyggda källor.
+    {
+        const projectdb::DocLineSources docs =
+            makeDocs({{"phase_conductor", dotterel().name, ""},
+                      {"tension_phase", "90", ""},
+                      {"normal_span_phase", "314.6", ""},
+                      {"temp_min", "-40", ""},
+                      {"temp_max", "60", ""},
+                      {"configuration", "Duplex", ""}});
+        const clashcalc::DocLines lines = projectdb::clashLines(docs);
+        CHECK(lines.missing.empty());
+        CHECK(lines.phase.has_value());
+        if (lines.phase) {
+            CHECK(lines.phase->conductor && lines.phase->conductor->name == dotterel().name);
+            CHECK(lines.phase->normalSpanM == std::optional<double>(314.6));
+            CHECK(lines.phase->tensionMpa == std::optional<double>(90));
+        }
+        CHECK(!lines.top1.has_value() && !lines.top2.has_value());
+        CHECK(lines.bundle == std::optional<clashcalc::Bundle>(clashcalc::Bundle::Duplex));
+    }
+    // Topplina vänster med höger Samma, höger tom och höger egen.
+    {
+        projectdb::DocLineSources docs = makeDocs({{"phase_conductor", dotterel().name, ""},
+                                                   {"top_conductor_left", dotterel().name, ""},
+                                                   {"tension_phase", "90", ""},
+                                                   {"tension_top_left", "120", ""},
+                                                   {"tension_top_right", "130", ""},
+                                                   {"normal_span_phase", "314.6", ""},
+                                                   {"normal_span_top_left", "300.1", ""},
+                                                   {"normal_span_top_right", "290.2", ""},
+                                                   {"temp_min", "-40", ""},
+                                                   {"temp_max", "60", ""},
+                                                   {"configuration", "Triplex", ""}});
+        clashcalc::DocLines same = projectdb::clashLines(docs);
+        CHECK(same.top1.has_value() && same.top2.has_value());
+        CHECK(same.top1 && same.top2 && same.top1->normalSpanM == same.top2->normalSpanM);
+        CHECK(same.top1 && same.top1->normalSpanM == std::optional<double>(300.1));
+        CHECK(same.top1 && same.top2 && same.top1->tensionMpa == same.top2->tensionMpa);
+        CHECK(same.bundle == std::optional<clashcalc::Bundle>(clashcalc::Bundle::Triplex));
+        docs.values.push_back({"top_conductor_right", "Samma", ""});
+        same = projectdb::clashLines(docs);
+        CHECK(same.top1 && same.top2 && same.top1->normalSpanM == same.top2->normalSpanM);
+
+        docs.values.back().value = dotterel().name;
+        const clashcalc::DocLines own = projectdb::clashLines(docs);
+        CHECK(own.top1.has_value() && own.top2.has_value());
+        CHECK(own.top1 && own.top1->normalSpanM == std::optional<double>(300.1));
+        CHECK(own.top2 && own.top2->normalSpanM == std::optional<double>(290.2));
+        CHECK(own.top2 && own.top2->tensionMpa == std::optional<double>(130));
+
+        // En topplina höger utan vänster ger ingen topplina.
+        docs.values.erase(std::remove_if(docs.values.begin(), docs.values.end(),
+                                         [](const projectdb::DocValue& v) { return v.key == "top_conductor_left"; }),
+                          docs.values.end());
+        const clashcalc::DocLines none = projectdb::clashLines(docs);
+        CHECK(!none.top1.has_value() && !none.top2.has_value());
+    }
+    // Konfigurationen: Singel, Quadruplex, okänd och saknad.
+    {
+        const auto bundleOf = [](const char* text) {
+            return projectdb::clashLines(makeDocs({{"configuration", text, ""}})).bundle;
+        };
+        CHECK(bundleOf("Singel") == std::optional<clashcalc::Bundle>(clashcalc::Bundle::Simplex));
+        CHECK(bundleOf("Duplex") == std::optional<clashcalc::Bundle>(clashcalc::Bundle::Duplex));
+        CHECK(bundleOf("Triplex") == std::optional<clashcalc::Bundle>(clashcalc::Bundle::Triplex));
+        CHECK(!bundleOf("Quadruplex").has_value());
+        CHECK(!bundleOf("Okänd").has_value());
+        CHECK(!projectdb::clashLines(makeDocs({})).bundle.has_value());
+    }
+    // Saknade värden ger Missing-texterna en gång var, och faslinan finns ändå.
+    {
+        const clashcalc::DocLines lines = projectdb::clashLines(makeDocs({}));
+        CHECK(lines.phase.has_value());
+        CHECK(!lines.missing.empty());
+        for (std::size_t i = 0; i < lines.missing.size(); ++i)
+            for (std::size_t j = i + 1; j < lines.missing.size(); ++j)
+                CHECK(lines.missing[i] != lines.missing[j]);
+        CHECK(std::find(lines.missing.begin(), lines.missing.end(), "Fyll i Faslina i fliken Dokumentation.") !=
+              lines.missing.end());
+    }
+
+    // Faslinan med aₙ ur den automatiska normalspannsberäkningen efter ombyggnad.
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Sammanslagning linor", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+    CHECK(projectdb::setDocConductor(p, projectdb::kPhaseConductorKey, curlew()).ok());
+    CHECK(projectdb::setDocValue(p, {"tension_phase", "90", ""}).ok());
+    CHECK(projectdb::setDocValue(p, {"temp_min", "-40", ""}).ok());
+    CHECK(projectdb::setDocValue(p, {"temp_max", "60", ""}).ok());
+    CHECK(projectdb::setDocValue(p, {"configuration", "Singel", ""}).ok());
+    CHECK(projectdb::setPolesBefore(p, annexRows()).ok());
+    CHECK(projectdb::setAutoSettings(p, Stage::Before, standardSettings()).ok());
+    CHECK(projectdb::copyBeforeToAfter(p).ok());
+    auto docs = projectdb::docLineSources(p);
+    CHECK(docs.ok());
+    if (!docs.ok())
+        return;
+    std::optional<double> autoSpan;
+    for (const auto& entry : docs.value().normalSpans)
+        if (entry.first == "ns_calc_phase_after")
+            autoSpan = entry.second;
+    CHECK(autoSpan.has_value());
+    const clashcalc::DocLines lines = projectdb::clashLines(docs.value());
+    CHECK(lines.phase.has_value() && lines.phase->normalSpanM == autoSpan);
+    CHECK(lines.phase && lines.phase->conductor && lines.phase->conductor->name == curlew().name);
+    CHECK(lines.missing.empty());
+    CHECK(lines.bundle == std::optional<clashcalc::Bundle>(clashcalc::Bundle::Simplex));
+    CHECK(!lines.top1.has_value());
+}
+
+// Ett projekt från v0.8.0 (steg 1–9, user_version 9) migreras till det senaste steget: clash_settings och
+// clash_pole är tomma, clashSettings ger förvalen, raderna, id, Koordinat Z FAS2 och linhöjderna är
+// orörda, och ett sparat värde i vardera finns kvar efter publicering och omöppning.
+void testMigrateFromStep9()
+{
+    const std::string path = join(g_share, "Från steg 9.kalkyl");
+    if (!writeV040Project(path))
+        return;
+    {
+        auto d = db::Database::open(path, db::OpenOptions{});
+        CHECK(d.ok());
+        if (!d.ok())
+            return;
+        bool ok = d.value().exec(std::string(projectdb::dev::kStep5)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep6)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep7)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep8)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep9)).ok();
+        ok = ok && d.value().exec(R"sql(
+PRAGMA user_version = 9;
+INSERT INTO pole_after(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av2, av3, row_id, coord_z_fas2)
+VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262', '362', '360', 1, '68.133'),
+       (1, '', NULL, NULL, NULL, NULL, NULL, NULL, '', NULL, NULL, 2, NULL),
+       (2, 'ST0379', NULL, '12', '320', NULL, NULL, '41.5', '', NULL, '5', 3, NULL);
+INSERT INTO line_height_span(row_a, row_b, outer_m, middle_m, top_m) VALUES (1, 3, '12.5', NULL, '7.25');
+INSERT INTO line_height_pole(row_id, top_av) VALUES (3, '265.9');
+)sql").ok();
+        CHECK(ok);
+        if (!ok)
+            return;
+    }
+    CHECK(scalar(path, "PRAGMA user_version") == 9);
+
+    auto opened = projectdb::ProjectDb::open(path, options());
+    CHECK(opened.ok());
+    if (!opened.ok()) {
+        std::cerr << opened.error().message << " / " << opened.error().detail << std::endl;
+        return;
+    }
+    projectdb::ProjectDb& p = opened.value();
+    CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
+    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(countIn(p, "SELECT count(*) FROM clash_settings") == 0);
+    CHECK(countIn(p, "SELECT count(*) FROM clash_pole") == 0);
+    auto defaults = projectdb::clashSettings(p);
+    CHECK(defaults.ok() && defaults.value() == clashcalc::StoredSettings{});
+    CHECK(clashPolesOf(p).empty());
+    checkV040Data(p, false);
+    std::vector<poletable::PoleRow> after = afterRows(p);
+    CHECK(after.size() == 3);
+    if (after.size() != 3)
+        return;
+    CHECK(after[0].id == 1 && after[1].id == 2 && after[2].id == 3);
+    CHECK(after[0].zFas2 == "68.133" && after[1].zFas2.empty() && after[2].zFas2.empty());
+    CHECK(after[0].pole == "ST0378" && after[0].av == "363" && after[0].av2 == "362" && after[0].av3 == "360");
+    CHECK(poletable::isEmptyRow(after[1]));
+    CHECK(after[2].pole == "ST0379" && after[2].ah == "12" && after[2].av3 == "5");
+    CHECK(hasSpan(storedOf(p), 1, 3, "12.5", "", "7.25"));
+    CHECK(storedOf(p).topAv.count(3) == 1);
+
+    // Ett värde i vardera tabellen sparas, publiceras och finns kvar efter omöppning.
+    CHECK(projectdb::setClashSettings(p, fullClashSettings()).ok());
+    CHECK(projectdb::setClashPole(p, fullClashPole(1)).ok());
+    CHECK(projectdb::setClashPole(p, fullClashPole(2)).error().code == ErrorCode::NotFound);
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    auto settings = projectdb::clashSettings(reopened.value());
+    CHECK(settings.ok() && settings.value() == fullClashSettings());
+    const std::vector<clashcalc::StoredPole> stored = clashPolesOf(reopened.value());
+    CHECK(stored.size() == 1 && stored[0] == fullClashPole(1));
+    CHECK(hasSpan(storedOf(reopened.value()), 1, 3, "12.5", "", "7.25"));
+    after = afterRows(reopened.value());
+    CHECK(after.size() == 3 && after[0].zFas2 == "68.133");
+}
+
+// Ett projekt med steg 10 (user_version 10, handtestets sammanslagning med topplinehållaren och
+// kryssrutan i clash_settings) migreras till steg 11: de gemensamma värdena kopieras till varje
+// post i clash_pole, kolumnerna försvinner ur clash_settings och läge, spänningsnivå och knippets
+// avstånd står kvar. Allt finns kvar efter publicering och omöppning.
+void testMigrateFromStep10()
+{
+    const std::string path = join(g_share, "Från steg 10.kalkyl");
+    if (!writeV040Project(path))
+        return;
+    {
+        auto d = db::Database::open(path, db::OpenOptions{});
+        CHECK(d.ok());
+        if (!d.ok())
+            return;
+        bool ok = d.value().exec(std::string(projectdb::dev::kStep5)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep6)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep7)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep8)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep9)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep10)).ok();
+        ok = ok && d.value().exec(R"sql(
+PRAGMA user_version = 10;
+INSERT INTO pole_after(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av2, av3, row_id, coord_z_fas2)
+VALUES (0, 'ST0378', '363', '350', '348', '6500000', '150000', '44.19', '', '362', '360', 1, '68.133'),
+       (1, 'ST0379', '340', '345', '320', '6500300', '150000', '41.5', '', '341', '342', 2, '66.5');
+INSERT INTO clash_settings(id, mode, voltage_kv, holder_m, holder_kg, bundle_h_m, bundle_v_m, same_swing)
+VALUES (1, 'excel', '420', '0.1', '1', '0.39', '0.45', 1);
+INSERT INTO clash_pole(row_id, chain, pole_type, fas1_x, fas1_z, fas3_x, fas3_z, top1_x, top1_z, top2_x, top2_z,
+                       extra_kg, chain1_m, chain2_m, chain3_m, chain1_kg, chain2_kg, chain3_kg)
+VALUES (1, 'suspension', 'B2', '-12', '0', '12', '0', '-6.85', '5', '6.85', '5', NULL, '4.2', '4.2', '4.2', '400', '400', '400'),
+       (2, 'tension', '', '-12', '0', '12', '0', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+)sql").ok();
+        CHECK(ok);
+        if (!ok)
+            return;
+    }
+    CHECK(scalar(path, "PRAGMA user_version") == 10);
+
+    auto opened = projectdb::ProjectDb::open(path, options());
+    CHECK(opened.ok());
+    if (!opened.ok()) {
+        std::cerr << opened.error().message << " / " << opened.error().detail << std::endl;
+        return;
+    }
+    projectdb::ProjectDb& p = opened.value();
+    CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
+    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_settings') "
+                     "WHERE name IN ('holder_m', 'holder_kg', 'same_swing')") == 0);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_pole') "
+                     "WHERE name IN ('holder_m', 'holder_kg', 'same_swing')") == 3);
+
+    auto settings = projectdb::clashSettings(p);
+    CHECK(settings.ok());
+    if (settings.ok()) {
+        CHECK(settings.value().mode == clashcalc::CalcMode::Excel);
+        CHECK(settings.value().voltageKv == "420");
+        CHECK(settings.value().bundleHorizontalM == "0.39" && settings.value().bundleVerticalM == "0.45");
+    }
+    std::vector<clashcalc::StoredPole> poles = clashPolesOf(p);
+    CHECK(poles.size() == 2);
+    if (poles.size() != 2)
+        return;
+    for (const clashcalc::StoredPole& pole : poles) {
+        CHECK(pole.topHolderLengthM == "0.1");
+        CHECK(pole.topHolderWeightKg == "1");
+        CHECK(pole.sameSwingAsConductor);
+    }
+    CHECK(poles[0].poleType == "B2" && poles[0].chainLengthM[2] == "4.2" && poles[0].top2X == "6.85");
+    CHECK(poles[1].chain == clashcalc::Chain::Tension);
+
+    // Posten per stolpe skrivs och läses med de nya kolumnerna, och allt finns kvar efter omöppning.
+    clashcalc::StoredPole changed = poles[0];
+    changed.topHolderLengthM = "0.2";
+    changed.sameSwingAsConductor = false;
+    CHECK(projectdb::setClashPole(p, changed).ok());
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    poles = clashPolesOf(reopened.value());
+    CHECK(poles.size() == 2 && poles[0] == changed);
+    CHECK(poles.size() == 2 && poles[1].topHolderLengthM == "0.1" && poles[1].sameSwingAsConductor);
+    settings = projectdb::clashSettings(reopened.value());
+    CHECK(settings.ok() && settings.value().voltageKv == "420");
+    const std::vector<poletable::PoleRow> after = afterRows(reopened.value());
+    CHECK(after.size() == 2 && after[0].zFas2 == "68.133" && after[1].pole == "ST0379");
+}
+
+// Ett projekt med steg 11 (user_version 11, handtestets sammanslagning med topplinans Av i
+// line_height_pole) migreras till steg 12: clash_pole får de egna Av och kryssrutan (tomma och av,
+// alltså länkat som förut), clash_span finns och är tom, och posterna, inställningen och
+// linhöjderna står kvar. Ett eget värde och en egen linhöjd finns kvar efter publicering och omöppning.
+void testMigrateFromStep11()
+{
+    const std::string path = join(g_share, "Från steg 11.kalkyl");
+    if (!writeV040Project(path))
+        return;
+    {
+        auto d = db::Database::open(path, db::OpenOptions{});
+        CHECK(d.ok());
+        if (!d.ok())
+            return;
+        bool ok = d.value().exec(std::string(projectdb::dev::kStep5)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep6)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep7)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep8)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep9)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep10)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep11)).ok();
+        ok = ok && d.value().exec(R"sql(
+PRAGMA user_version = 11;
+INSERT INTO pole_after(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av2, av3, row_id, coord_z_fas2)
+VALUES (0, 'ST0378', '363', '350', '348', '6500000', '150000', '44.19', '', '362', '360', 1, '68.133'),
+       (1, 'ST0379', '340', '345', '320', '6500300', '150000', '41.5', '', '341', '342', 2, '66.5');
+INSERT INTO clash_settings(id, mode, voltage_kv, bundle_h_m, bundle_v_m) VALUES (1, 'new', '420', '0.39', '0.45');
+INSERT INTO clash_pole(row_id, chain, pole_type, fas1_x, fas1_z, fas3_x, fas3_z, top1_x, top1_z, top2_x, top2_z,
+                       extra_kg, chain1_m, chain2_m, chain3_m, chain1_kg, chain2_kg, chain3_kg,
+                       holder_m, holder_kg, same_swing)
+VALUES (1, 'suspension', 'B2', '-12', '0', '12', '0', '-6.85', '5', '6.85', '5', NULL, '4.2', '4.2', '4.2',
+        '400', '400', '400', '0.1', '1', 1);
+INSERT INTO line_height_span(row_a, row_b, outer_m, middle_m, top_m) VALUES (1, 2, '12.5', '12.3', '22.63');
+INSERT INTO line_height_pole(row_id, top_av) VALUES (1, '273.29');
+)sql").ok();
+        CHECK(ok);
+        if (!ok)
+            return;
+    }
+    CHECK(scalar(path, "PRAGMA user_version") == 11);
+
+    auto opened = projectdb::ProjectDb::open(path, options());
+    CHECK(opened.ok());
+    if (!opened.ok()) {
+        std::cerr << opened.error().message << " / " << opened.error().detail << std::endl;
+        return;
+    }
+    projectdb::ProjectDb& p = opened.value();
+    CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
+    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_pole') "
+                     "WHERE name IN ('av1_m', 'av2_m', 'av3_m', 'top_av_m', 'top_av_fas2')") == 5);
+    CHECK(countIn(p, "SELECT count(*) FROM clash_span") == 0);
+
+    std::vector<clashcalc::StoredPole> poles = clashPolesOf(p);
+    CHECK(poles.size() == 1);
+    if (poles.size() != 1)
+        return;
+    CHECK(poles[0].poleType == "B2" && poles[0].topHolderLengthM == "0.1" && poles[0].sameSwingAsConductor);
+    CHECK(poles[0].avM == (std::array<std::string, 3>{}) && poles[0].topAvM.empty() && !poles[0].topAvFromFas2);
+    auto settings = projectdb::clashSettings(p);
+    CHECK(settings.ok() && settings.value().voltageKv == "420");
+    CHECK(hasSpan(storedOf(p), 1, 2, "12.5", "12.3", "22.63"));
+    CHECK(storedOf(p).topAv.count(1) == 1);
+
+    // Topplinans Av i Linhöjder är det länkade värdet.
+    const std::vector<poletable::PoleRow> after = afterRows(p);
+    CHECK(after.size() == 2);
+    if (after.size() != 2)
+        return;
+    const clashcalc::PoleValues values = clashcalc::poleValues(after[0], &poles[0], storedOf(p));
+    CHECK(values.topAv.text == "273.29" && values.topAv.source == clashcalc::ValueSource::Linked);
+
+    // Ett eget Av och en egen linhöjd sparas och finns kvar efter omöppning.
+    clashcalc::StoredPole changed = poles[0];
+    changed.avM[1] = "300";
+    changed.topAvM = "280";
+    CHECK(projectdb::setClashPole(p, changed).ok());
+    const clashcalc::StoredSpan own{lineheight::spanKey(1, 2), "14", ""};
+    CHECK(projectdb::setClashSpan(p, own).ok());
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    poles = clashPolesOf(reopened.value());
+    CHECK(poles.size() == 1 && poles[0] == changed);
+    auto spans = projectdb::clashSpans(reopened.value());
+    CHECK(spans.ok() && spans.value().size() == 1 && spans.value()[0] == own);
+    CHECK(hasSpan(storedOf(reopened.value()), 1, 2, "12.5", "12.3", "22.63"));
+}
+
+// Sammanslagningens egna linhöjder: tur och retur, ett tomt spann tas bort, Invalid för ogiltig
+// nyckel och ogiltigt tal, NotFound för ett spann som inte är två grannrader, skrivskydd, och att
+// posterna följer Stolptabell efter (raderad rad, infogad rad emellan, kopieringen från före).
+void testClashSpans()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Sammanslagning spann", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+    const auto spansOf = [&]() {
+        auto s = projectdb::clashSpans(p);
+        CHECK(s.ok());
+        return s.ok() ? s.value() : std::vector<clashcalc::StoredSpan>{};
+    };
+    CHECK(spansOf().empty());
+    CHECK(projectdb::setPoles(p, Stage::After, twelveRows()).ok());
+
+    // Tur och retur, och ett tomt spann tas bort.
+    const clashcalc::StoredSpan a{lineheight::spanKey(2, 3), "12.30", ""};
+    const clashcalc::StoredSpan b{lineheight::spanKey(5, 6), "", "31.17"};
+    CHECK(projectdb::setClashSpan(p, b).ok());
+    CHECK(projectdb::setClashSpan(p, a).ok());
+    CHECK((spansOf() == std::vector<clashcalc::StoredSpan>{a, b}));
+    CHECK(projectdb::setClashSpan(p, clashcalc::StoredSpan{lineheight::spanKey(5, 6), "", ""}).ok());
+    CHECK((spansOf() == std::vector<clashcalc::StoredSpan>{a}));
+    CHECK(projectdb::setClashSpan(p, b).ok());
+
+    // Invalid och NotFound ändrar inget och räknar inte upp revisionen.
+    const std::uint64_t revision = p.revision();
+    CHECK(projectdb::setClashSpan(p, {lineheight::SpanKey{3, 2}, "1", ""}).error().code == ErrorCode::Invalid);
+    CHECK(projectdb::setClashSpan(p, {lineheight::spanKey(2, 3), "-1", ""}).error().code == ErrorCode::Invalid);
+    CHECK(projectdb::setClashSpan(p, {lineheight::spanKey(2, 3), "", "1,5"}).error().code == ErrorCode::Invalid);
+    CHECK(projectdb::setClashSpan(p, {lineheight::spanKey(2, 4), "10", ""}).error().code == ErrorCode::NotFound);
+    CHECK(projectdb::setClashSpan(p, {lineheight::spanKey(2, 4), "10", ""}).error().message ==
+          "Spannet finns inte längre i Stolptabell efter.");
+    CHECK(p.revision() == revision);
+    CHECK((spansOf() == std::vector<clashcalc::StoredSpan>{a, b}));
+
+    // En rad infogad mellan 2 och 3 tar spannet 2–3, en raderad rad 6 tar spannet 5–6.
+    std::vector<poletable::PoleRow> rows = afterRows(p);
+    poletable::PoleRow inserted;
+    inserted.pole = "ST0376A";
+    rows.insert(rows.begin() + 2, inserted);
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK((spansOf() == std::vector<clashcalc::StoredSpan>{b}));
+    rows = afterRows(p);
+    rows.erase(std::remove_if(rows.begin(), rows.end(), [](const poletable::PoleRow& r) { return r.id == 6; }),
+               rows.end());
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(spansOf().empty());
+
+    // Kopieringen från före tömmer clash_span.
+    CHECK(projectdb::setClashSpan(p, {lineheight::spanKey(1, 2), "9", "19"}).ok());
+    CHECK(spansOf().size() == 1);
+    CHECK(projectdb::setPolesBefore(p, twelveRows()).ok());
+    CHECK(spansOf().size() == 1);
+    CHECK(projectdb::copyBeforeToAfter(p).ok());
+    CHECK(spansOf().empty());
+}
+
 // Provprojektet för röktestet: ligger kvar i KALKYL_PROV_DIR och är stängt och olåst. Det har
 // Faslina CURLEW och exempel B, kopplad till både före- och efterraden.
 void testProvProject()
@@ -4232,6 +5020,10 @@ void testProvProject()
         CHECK(projectdb::setSpanHeight(p, lineheight::spanKey(4, 5), lineheight::Part::Top, "22.63").ok());
         CHECK(projectdb::setSpanHeight(p, lineheight::spanKey(5, 6), lineheight::Part::Top, "31.17").ok());
         CHECK(projectdb::setTopAv(p, 5, "265.9332").ok());
+        // Sammanslagningens gemensamma indata och indatat per stolpe för ST0104 och ST0105.
+        CHECK(projectdb::setClashSettings(p, fullClashSettings()).ok());
+        CHECK(projectdb::setClashPole(p, fullClashPole(5, "Portal")).ok());
+        CHECK(projectdb::setClashPole(p, fullClashPole(6, "Portal")).ok());
         CHECK(publishNow(p));
         p.close();
     }
@@ -4296,6 +5088,14 @@ int main()
     testMigrateFromStep7();
     testMigrateFromStep8();
     testPoleZFas2();
+    testMigrateFromStep9();
+    testMigrateFromStep10();
+    testMigrateFromStep11();
+    testClashSettings();
+    testClashPoles();
+    testClashFollowAfter();
+    testClashSpans();
+    testClashLines();
     testRowIds();
     testLineHeights();
     testLineHeightsFollowAfter();

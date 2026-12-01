@@ -15,6 +15,9 @@
 
 ## Arbete
 
+- 🔨 **Sammanslagning:** integrerad, 27/27 tester, väntar på handtest (planen 15) och därefter granskning.
+  Facit F1–F6 från Excel (planen 12.6) i `ref/facit/sammanslagning/` behövs innan läget Excel är klart.
+  [Plan](doc/plans/2026-11-30_Sammanslagning.md)
 - 🔍 **Installation (NSIS):** implementerad och verifierad (8.1–8.10), granskning och användartest återstår.
   setup.exe per användare i `%LOCALAPPDATA%\Programs\Kalkyl`, utgivare, licens, versionsresurs i kalkyl.exe.
   [Plan](doc/plans/2026-11-20_Installation.md)
@@ -26,11 +29,12 @@
 
 ## Idéer
 
+- 💡 Sammanslagning, följare: Dubbel, utskrifterna, Microstation-filen, visning av ark 6 och 7 (isolatorutslag, linutsvängning),
+  redigerbara konstanter, egen stakningslinje och svaret som rad i Dokumentation. Se doc/plans/2026-11-30_Sammanslagning.md.
 - 💡 Linberäkningens övriga ark ur Linberäkning.xlsm: Isolatorutslag, Lokal islast, Regleringstabell, Nedhäng,
   Slackutslag, lastfallsdiagrammet och utskriftens "Linbrott lastfall ID 5". Se doc/plans/archive/2026-11-25_Linberakning.md, 1.3.
 - 💡 Fler Excel-facit för linberäkningen: testfallen T2 och T11–T16 i doc/plans/archive/2026-11-25_Linberakning.md, 6.4
   (D1, korsningsmall med ändrad min/max, manuell last) som tester i `tests/`, som E1–E10.
-- 💡 Sammanslagning (Sammanslagning.xlsm) som egen beräkningsmodul.
 - 💡 Linhöjd faslina för linberäkning (fliken Linhöjder) som indata till Linberäkningens fält "Linhöjd, snitt (m)".
   Se doc/plans/archive/2026-11-27_Linhojder.md, fråga 6.
 - 💡 Fliken Linhöjder: inklistring av flera celler och en snabbmeny med Gå till Stolptabell efter.

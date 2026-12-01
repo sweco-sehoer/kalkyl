@@ -5,45 +5,13 @@
 #include <limits>
 #include <numbers>
 
+#include "lineCalc/calc_detail.h"
+#include "lineCalc/staged_calc.h"
 #include "tableText/table_text.h"
 
 namespace kalkyl::linecalc {
 
-namespace {
-
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
-
-// Excels egenheter som flaggor, en per avvikelse i planen 4.2. rulesFor(CalcMode::New)
-// ger alla false. När läget Excel tas bort försvinner strukturen och grenarna den styr.
-struct ModeRules {
-    bool excelWindRows = false;          // D2: L läses som arkets rad
-    bool manualRefZero = false;          // D3: L till manuell last ger R = 0
-    bool lastEivModulus = false;         // D1: E4 från sista Ei-lastfallet med Eiv
-    bool emptyTranspositionEiv = false;  // D4: Eiv med temperatur 0 och last 0
-    bool eivWhenEpEqualsEi = false;      // D5: Eiv också i Ep när Ep == Ei
-    bool sheetPi = false;                // D10: arkets pi (O10) i stället för exakt pi
-};
-
-// Reglerna för ett läge. Läget New har inga av Excels egenheter.
-ModeRules rulesFor(CalcMode mode)
-{
-    ModeRules r;
-    if (mode == CalcMode::Excel) {
-        r.excelWindRows = true;
-        r.manualRefZero = true;
-        r.lastEivModulus = true;
-        r.emptyTranspositionEiv = true;
-        r.eivWhenEpEqualsEi = true;
-        r.sheetPi = true;
-    }
-    return r;
-}
-
-// VBA:s Sgn: 1, 0 eller -1.
-double sgn(double v)
-{
-    return v > 0 ? 1.0 : (v < 0 ? -1.0 : 0.0);
-}
+namespace detail {
 
 // Talet med en decimal, för texterna till användaren.
 std::string num(double v)
@@ -78,6 +46,56 @@ LineIssue makeIssue(LineIssueKind kind, int caseId, LineField field, std::string
 bool blocks(const LineIssue& issue)
 {
     return issue.kind != LineIssueKind::Warning;
+}
+
+// Kontrollerar ett tal som ska vara ändligt. Svarar true när det är det, annars läggs
+// upplysningen "Ogiltigt tal." till.
+bool requireFinite(std::vector<LineIssue>& issues, double v, int caseId, LineField field)
+{
+    if (std::isfinite(v))
+        return true;
+    issues.push_back(makeIssue(LineIssueKind::Error, caseId, field, "Ogiltigt tal."));
+    return false;
+}
+
+// Kontrollerar ett tal som ska vara ändligt och 0 eller större.
+void requireNonNegative(std::vector<LineIssue>& issues, double v, int caseId, LineField field)
+{
+    if (!requireFinite(issues, v, caseId, field))
+        return;
+    if (v < 0)
+        issues.push_back(makeIssue(LineIssueKind::Error, caseId, field,
+                                   "Värdet måste vara 0 eller större."));
+}
+
+// Kontrollerar ett tal som ska vara ändligt och större än 0.
+void requirePositive(std::vector<LineIssue>& issues, double v, int caseId, LineField field)
+{
+    if (!requireFinite(issues, v, caseId, field))
+        return;
+    if (!(v > 0))
+        issues.push_back(makeIssue(LineIssueKind::Error, caseId, field,
+                                   "Värdet måste vara större än 0."));
+}
+
+} // namespace detail
+
+namespace {
+
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+using detail::blocks;
+using detail::makeIssue;
+using detail::ModeRules;
+using detail::requireFinite;
+using detail::requireNonNegative;
+using detail::requirePositive;
+using detail::rulesFor;
+
+// VBA:s Sgn: 1, 0 eller -1.
+double sgn(double v)
+{
+    return v > 0 ? 1.0 : (v < 0 ? -1.0 : 0.0);
 }
 
 // Lastfallets höjd i räkningen: linhöjden, men href om linhöjden är lägre (planen 3.2, punkt 1).
@@ -115,36 +133,6 @@ bool pressureInputsFinite(const LineInput& in, int id)
            std::isfinite(k.resonanceFactor) && std::isfinite(k.dragFactor) &&
            std::isfinite(lc.refHeightM) && std::isfinite(lc.pressureGradientNPerM3) &&
            std::isfinite(caseCharPressureNPerM2(in, id));
-}
-
-// Kontrollerar ett tal som ska vara ändligt. Svarar true när det är det, annars läggs
-// upplysningen "Ogiltigt tal." till.
-bool requireFinite(std::vector<LineIssue>& issues, double v, int caseId, LineField field)
-{
-    if (std::isfinite(v))
-        return true;
-    issues.push_back(makeIssue(LineIssueKind::Error, caseId, field, "Ogiltigt tal."));
-    return false;
-}
-
-// Kontrollerar ett tal som ska vara ändligt och 0 eller större.
-void requireNonNegative(std::vector<LineIssue>& issues, double v, int caseId, LineField field)
-{
-    if (!requireFinite(issues, v, caseId, field))
-        return;
-    if (v < 0)
-        issues.push_back(makeIssue(LineIssueKind::Error, caseId, field,
-                                   "Värdet måste vara 0 eller större."));
-}
-
-// Kontrollerar ett tal som ska vara ändligt och större än 0.
-void requirePositive(std::vector<LineIssue>& issues, double v, int caseId, LineField field)
-{
-    if (!requireFinite(issues, v, caseId, field))
-        return;
-    if (!(v > 0))
-        issues.push_back(makeIssue(LineIssueKind::Error, caseId, field,
-                                   "Värdet måste vara större än 0."));
 }
 
 // Lastfallets egna kontroller: temperatur, vindindata, manuell last och L (planen 5.5).
@@ -259,140 +247,57 @@ bool validate(const LineInput& in, std::vector<LineIssue>& issues)
     return std::none_of(issues.begin(), issues.end(), blocks);
 }
 
-// Rotstatus från Eiv.
-enum class EivStatus { Ok, NoConvergence, BadModulus, NoRoot };
-
-// Resultatet av Eiv: spänningen och E-modulen E4, eller varför det misslyckades.
-struct EivOutcome {
-    EivStatus status = EivStatus::Ok;
-    double stressMpa = 0;
-    double modulusMpa = 0;
-    double failStressMpa = 0;   // spänningen när E4 blev 0 eller negativ
+// Det lasträkningen lämnar förutom lasterna: kolumnerna som motorn inte räknar (M, R och T).
+struct CaseLoadInfo {
+    double charPressureNPerM2 = 0;
+    std::optional<double> heightM;
+    std::optional<double> pressureNPerM2;
+    std::optional<double> iceEquivalentMm;
 };
-
-// Stadiets referens: spänning och temperatur vid referenstillståndet och stadiets E-modul.
-struct StageRef {
-    double sigma = 0;
-    double tempC = 0;
-    double modulus = 0;
-};
-
-// Räknar en linberäkning. Lindata och indata läses in i konstruktorn (planen 3.7, punkt 1)
-// och run() utför lasterna, Ei-stadiet, transponeringen och Ep-stadiet.
-class Calculator {
-public:
-    Calculator(const LineInput& in, std::vector<LineIssue>& issues)
-        : in_(in), issues_(issues), rules_(rulesFor(in.mode))
-    {
-        const conductor::Conductor& c = *in.conductor;
-        area_ = c.areaMm2;
-        dia_ = c.diameterMm;
-        ei_ = c.eInitialMpa;
-        ep_ = c.ePermanentMpa;
-        sigmap_ = c.eInitialLimitMpa;
-        eivK_ = c.eivConstant;
-        alpha_ = c.alphaE6PerC * std::pow(10.0, -6);
-        tp_ = c.creepTempC;
-        qe_ = c.weightNPerM;
-        fu_ = c.breakingLoadKn ? *c.breakingLoadKn * 1000 : 0.0;
-        an_ = *in.normalSpanM;
-        sigma0_ = *in.tensionMpa;
-        t0_ = in.refTempC;
-        pi_ = rules_.sheetPi ? in.constants.pi : std::numbers::pi;   // D10
-        grav_ = in.constants.gravity;
-        isdens_ = (in.constants.iceDensityKgM3 / 1000) * in.constants.gravity;
-    }
-
-    // Hela räkningen. Svarar false när ett fel hindrar resultatet (felet ligger i issues).
-    bool run(LineResult& out);
-
-private:
-    const LineInput& in_;
-    std::vector<LineIssue>& issues_;
-    ModeRules rules_;
-    LineResult res_;
-
-    double area_ = 0, dia_ = 0, ei_ = 0, ep_ = 0, sigmap_ = 0, eivK_ = 0, alpha_ = 0, tp_ = 0;
-    double qe_ = 0, fu_ = 0, an_ = 0, sigma0_ = 0, t0_ = 0, pi_ = 0, grav_ = 0, isdens_ = 0;
-    double k1_ = 0;
-
-    std::array<double, kLoadCaseCount> temp_{};      // G
-    std::array<double, kLoadCaseCount> rawR_{};      // R ur lastfallets egna indata
-    std::array<double, kLoadCaseCount> ice_{};       // U
-    std::array<double, kLoadCaseCount> wind_{};      // V
-    std::array<double, kLoadCaseCount> resultant_{}; // Q
-    std::array<std::optional<double>, kLoadCaseCount> eivModulus_;  // E4 när Eiv räknades
-    int lastEivCase_ = 0;           // sista Ei-lastfallet med Eiv (D1)
-    double lastEivModulus_ = 0;     // E4 från det lastfallet
-    std::vector<int> epEivCases_;   // Ep-lastfall där Eiv räknades (D5)
-
-    void computeLoads();
-    double solveRoot(double c, double d, double sigmaRef) const;
-    double stateC(const StageRef& ref, double tempC, double modulus) const;
-    EivOutcome runEiv(double stress, const StageRef& ref, double tempC, double resultant) const;
-    bool fail(int caseId, const std::string& message);
-    bool failEiv(int caseId, const EivOutcome& outcome);
-    bool solveStage(int first, int last, const StageRef& ref, bool eivEnabled);
-    bool transpose(StageRef& epRef);
-    void fillResult(int id, double stress, double modulus);
-    void finish(LineResult& out);
-};
-
-// Lägger till ett fel i ett lastfall (eller hela beräkningen) och svarar false.
-bool Calculator::fail(int caseId, const std::string& message)
-{
-    issues_.push_back(makeIssue(LineIssueKind::Error, caseId, LineField::Result, message));
-    return false;
-}
-
-// Översätter ett misslyckat Eiv till felet i planen 5.5.
-bool Calculator::failEiv(int caseId, const EivOutcome& outcome)
-{
-    switch (outcome.status) {
-    case EivStatus::NoConvergence:
-        return fail(caseId, "Eiv konvergerar inte.");
-    case EivStatus::BadModulus:
-        return fail(caseId, "Eiv blir 0 eller negativ vid σ = " + num(outcome.failStressMpa) + " MPa.");
-    default:
-        return fail(caseId, "Tillståndsekvationen saknar lösning.");
-    }
-}
 
 // Laster per lastfall (planen 3.2): vindtryck R i ett första varv för alla lastfall och
 // sedan vindlast, islast, motsvarande istjocklek och höjd i ett andra varv. Resultatet
-// blir som efter Excels andra omräkning, eftersom L får peka framåt.
-void Calculator::computeLoads()
+// blir som efter Excels andra omräkning, eftersom L får peka framåt. Lasterna läggs i
+// loads (lastfall 1-15) och kolumnerna motorn inte räknar i info.
+void computeLoads(const LineInput& in, std::vector<LineIssue>& issues,
+                  std::array<StageLoad, kLoadCaseCount>& loads,
+                  std::array<CaseLoadInfo, kLoadCaseCount>& info)
 {
-    const LineConstants& k = in_.constants;
+    const ModeRules rules = rulesFor(in.mode);
+    const conductor::Conductor& c = *in.conductor;
+    const LineConstants& k = in.constants;
+    const double dia = c.diameterMm;
+    const double qe = c.weightNPerM;
+    const double pi = rules.sheetPi ? k.pi : std::numbers::pi;   // D10
+    const double grav = k.gravity;
+    const double isdens = (k.iceDensityKgM3 / 1000) * k.gravity;
+
+    std::array<double, kLoadCaseCount> temp{};
+    std::array<double, kLoadCaseCount> rawR{};
     for (int id = 1; id <= kLoadCaseCount; ++id) {
         const auto i = static_cast<std::size_t>(id - 1);
-        temp_[i] = caseTempC(in_, id);
-        rawR_[i] = rawPressure(in_, id);
+        temp[i] = caseTempC(in, id);
+        rawR[i] = rawPressure(in, id);
     }
 
     for (int id = 1; id <= kLoadCaseCount; ++id) {
         const auto i = static_cast<std::size_t>(id - 1);
-        const LoadCase& lc = in_.cases[i];
-        LoadCaseResult& r = res_.cases[i];
-        r.id = id;
-        r.stage = stageOf(id);
-        r.tempC = temp_[i];
-        r.charPressureNPerM2 = caseCharPressureNPerM2(in_, id);
+        const LoadCase& lc = in.cases[i];
+        loads[i].tempC = temp[i];
+        info[i].charPressureNPerM2 = caseCharPressureNPerM2(in, id);
 
         if (lc.manual) {
-            ice_[i] = lc.manual->iceNPerM;
-            wind_[i] = lc.manual->windNPerM;
-            r.iceNPerM = ice_[i];
-            r.windNPerM = wind_[i];
+            loads[i].iceNPerM = lc.manual->iceNPerM;
+            loads[i].windNPerM = lc.manual->windNPerM;
             continue;
         }
 
-        const double h = heightFor(in_, lc);
-        const double rr = rawR_[i];
+        const double h = heightFor(in, lc);
+        const double rr = rawR[i];
         const double q = rr * k.gustFactor * k.resonanceFactor * k.dragFactor;
-        const double dIce = dia_ + lc.iceThicknessMm * 2;
+        const double dIce = dia + lc.iceThicknessMm * 2;
         const double windLoad = q * (lc.windMagnitudePercent / 100) * dIce / 1000;
-        const double iceWind = isdens_ * (dIce * dIce - dia_ * dia_) * pi_ / 4 / 1000;
+        const double iceWind = isdens * (dIce * dIce - dia * dia) * pi / 4 / 1000;
         const bool calm = q == 0 && lc.iceThicknessMm != 0;
 
         // Vindtrycket i basen för isen vid vindstilla: R i lastfallet L, annars lastfallets eget.
@@ -401,7 +306,7 @@ void Calculator::computeLoads()
             double refR = 0;
             const int windFrom = lc.windFromCase.value_or(1);
             int target = windFrom;
-            if (rules_.excelWindRows) {
+            if (rules.excelWindRows) {
                 // D2: Excel läser arkets rad 22 + L (Ei) eller 23 + L (Ep)
                 target = excelRowToId(stageOf(id), windFrom);
                 if (stageOf(windFrom) != stageOf(id)) {
@@ -409,24 +314,24 @@ void Calculator::computeLoads()
                                       " pekar till det andra stadiet. Excel läser då ";
                     msg += target == 0 ? "en tom rad, och vindtrycket blir 0."
                                        : "lastfall " + std::to_string(target) + ".";
-                    issues_.push_back(makeIssue(LineIssueKind::Warning, id, LineField::CaseWindFrom, msg));
+                    issues.push_back(makeIssue(LineIssueKind::Warning, id, LineField::CaseWindFrom, msg));
                 }
             }
             if (target != 0) {
-                if (rules_.manualRefZero && in_.cases[static_cast<std::size_t>(target - 1)].manual) {
+                if (rules.manualRefZero && in.cases[static_cast<std::size_t>(target - 1)].manual) {
                     // D3: Excel har tömt R i ett lastfall med manuell last
-                    issues_.push_back(makeIssue(
+                    issues.push_back(makeIssue(
                         LineIssueKind::Warning, id, LineField::CaseWindFrom,
                         "Lastfall " + std::to_string(target) +
                             " har manuell last. Excel läser då inget vindtryck, och vindtrycket blir 0."));
                 } else {
-                    refR = rawR_[static_cast<std::size_t>(target - 1)];
+                    refR = rawR[static_cast<std::size_t>(target - 1)];
                 }
             }
             base = refR + lc.pressureGradientNPerM3 * (h - lc.refHeightM);
         }
         const double halfWind = base * k.resonanceFactor * 1 * dIce / 1000;
-        double calmIce = std::sqrt(halfWind * halfWind + (qe_ + iceWind) * (qe_ + iceWind)) - qe_;
+        double calmIce = std::sqrt(halfWind * halfWind + (qe + iceWind) * (qe + iceWind)) - qe;
 
         double u = iceWind;
         if (calm) {
@@ -440,243 +345,61 @@ void Calculator::computeLoads()
         // Motsvarande istjocklek vid vindstilla (kolumn T), också på rader med vind och is.
         double tIce = 0;
         if (lc.iceThicknessMm != 0)
-            tIce = ((std::sqrt((calmIce / grav_) * 4 / (1 * pi_ * (isdens_ / grav_) * 1000) +
-                               (dia_ / 1000) * (dia_ / 1000)) * 1000) - dia_) / 2;
+            tIce = ((std::sqrt((calmIce / grav) * 4 / (1 * pi * (isdens / grav) * 1000) +
+                               (dia / 1000) * (dia / 1000)) * 1000) - dia) / 2;
 
-        ice_[i] = u;
-        wind_[i] = windLoad;
-        r.heightM = lc.windMagnitudePercent == 0 ? 0.0 : in_.lineHeightM;
-        r.pressureNPerM2 = rr;
-        r.iceEquivalentMm = tIce;
-        r.iceNPerM = u;
-        r.windNPerM = windLoad;
+        loads[i].iceNPerM = u;
+        loads[i].windNPerM = windLoad;
+        info[i].heightM = lc.windMagnitudePercent == 0 ? 0.0 : in.lineHeightM;
+        info[i].pressureNPerM2 = rr;
+        info[i].iceEquivalentMm = tIce;
     }
 }
 
-// Roten till tillståndsekvationen i stadiet med referensen ref (planen 3.3).
-double Calculator::solveRoot(double c, double d, double sigmaRef) const
+// Linberäkningens lastfall som motorns indata: lastfall 1-7 är Ei och 8-15 är Ep.
+StagedInput stagedInputFor(const LineInput& in, const std::array<StageLoad, kLoadCaseCount>& loads)
 {
-    return solveStateCubic(c, d, pi_, sigmaRef, in_.mode);
+    StagedInput s;
+    s.mode = in.mode;
+    s.conductor = *in.conductor;
+    s.normalSpanM = *in.normalSpanM;
+    s.tensionMpa = *in.tensionMpa;
+    s.refTempC = in.refTempC;
+    s.pi = in.constants.pi;
+    s.maxUtilizationPercent = in.constants.maxUtilizationPercent;
+    s.ei.assign(loads.begin(), loads.begin() + kEiCaseCount);
+    s.ep.assign(loads.begin() + kEiCaseCount, loads.end());
+    s.transpositionIndex = static_cast<std::size_t>(in.constants.transpositionCase - 1);
+    return s;
 }
 
-// Koefficienten c i tillståndsekvationen för temperaturen tempC och E-modulen modulus.
-double Calculator::stateC(const StageRef& ref, double tempC, double modulus) const
+// Motorns svar som Linberäkningens resultat: lastfall id får sitt ID, sina laster och de
+// kolumner motorn inte räknar, och mellanvärdena får Linberäkningens namn.
+LineResult lineResultFor(const LineInput& in, const StagedResult& sr,
+                         const std::array<CaseLoadInfo, kLoadCaseCount>& info)
 {
-    return k1_ / (ref.sigma * ref.sigma) * modulus - ref.sigma + alpha_ * (tempC - ref.tempC) * modulus;
-}
-
-// Eiv enligt planen 3.4 med starten stress. Högst 100 varv. tempC och resultant är
-// temperaturen och lasten som varje varv räknas med (planen 4.2, D4 för andra värden).
-EivOutcome Calculator::runEiv(double stress, const StageRef& ref, double tempC, double resultant) const
-{
-    EivOutcome out;
-    double x = stress;
-    double e3 = ei_;
-    double e4 = ei_;
-    const double ratio = resultant / qe_;
-    for (int n = 0;; ++n) {
-        e4 = ei_ - eivK_ * (x - sigmap_);
-        if (!(e4 > 0)) {
-            out.status = EivStatus::BadModulus;
-            out.failStressMpa = x;
-            return out;
-        }
-        if (std::fabs(e4 - e3) < 10)
-            break;
-        if (n >= 100) {
-            out.status = EivStatus::NoConvergence;
-            return out;
-        }
-        e3 = e4;
-        x = solveRoot(stateC(ref, tempC, e4), k1_ * e4 * (ratio * ratio), ref.sigma);
-        if (!std::isfinite(x)) {
-            out.status = EivStatus::NoRoot;
-            return out;
-        }
-    }
-    x = solveRoot(stateC(ref, tempC, e4), k1_ * e4 * (ratio * ratio), ref.sigma);
-    if (!std::isfinite(x)) {
-        out.status = EivStatus::NoRoot;
-        return out;
-    }
-    out.stressMpa = x;
-    out.modulusMpa = e4;
-    return out;
-}
-
-// Räknar lastfallen first-last i ett stadium (planen 3.3): resulterande last, rot och Eiv när
-// spänningen går över σp och eivEnabled är sant. Stannar vid första felet.
-bool Calculator::solveStage(int first, int last, const StageRef& ref, bool eivEnabled)
-{
-    for (int id = first; id <= last; ++id) {
+    LineResult out;
+    out.mode = in.mode;
+    for (int id = 1; id <= kLoadCaseCount; ++id) {
         const auto i = static_cast<std::size_t>(id - 1);
-        const double v = wind_[i];
-        const double q = std::sqrt(v * v + (qe_ + ice_[i]) * (qe_ + ice_[i]));
-        resultant_[i] = q;
-        const double ratio = q / qe_;
-        double e = ref.modulus;
-        double x = solveRoot(stateC(ref, temp_[i], e), k1_ * e * (ratio * ratio), ref.sigma);
-        if (!std::isfinite(x) || !(x > 0))
-            return fail(id, "Tillståndsekvationen saknar lösning.");
-        if (eivEnabled && x > sigmap_) {
-            const EivOutcome eiv = runEiv(x, ref, temp_[i], q);
-            if (eiv.status != EivStatus::Ok)
-                return failEiv(id, eiv);
-            x = eiv.stressMpa;
-            e = eiv.modulusMpa;
-            eivModulus_[i] = e;
-            if (stageOf(id) == LineStage::Ei) {
-                lastEivCase_ = id;
-                lastEivModulus_ = e;
-            } else {
-                epEivCases_.push_back(id);
-            }
-            if (!std::isfinite(x) || !(x > 0))
-                return fail(id, "Tillståndsekvationen saknar lösning.");
-        }
-        fillResult(id, x, e);
+        LoadCaseResult r = id <= kEiCaseCount ? sr.ei[i] : sr.ep[i - kEiCaseCount];
+        r.id = id;
+        r.stage = stageOf(id);
+        r.charPressureNPerM2 = info[i].charPressureNPerM2;
+        r.heightM = info[i].heightM;
+        r.pressureNPerM2 = info[i].pressureNPerM2;
+        r.iceEquivalentMm = info[i].iceEquivalentMm;
+        out.cases[i] = r;
     }
-    return true;
-}
-
-// Transponeringen till Ep-stadiet (planen 3.5). E4 väljs enligt D1 och x0 > σp enligt D4.
-// Fyller i mellanvärdena i res_ och svarar med Ep-stadiets referens i epRef.
-bool Calculator::transpose(StageRef& epRef)
-{
-    const int tr = in_.constants.transpositionCase;
-    const auto ti = static_cast<std::size_t>(tr - 1);
-    const double tTr = temp_[ti];
-    const double qTr = resultant_[ti];
-    const StageRef ref0{sigma0_, t0_, ei_};
-
-    double x0 = solveRoot(stateC(ref0, tTr, ei_), k1_ * ei_, sigma0_);
-    if (!std::isfinite(x0) || !(x0 > 0))
-        return fail(tr, "Tillståndsekvationen saknar lösning.");
-
-    double e4 = ei_;
-    int eivCase = 0;
-    if (rules_.lastEivModulus) {
-        // D1: Excel tar E4 från det sista Ei-lastfallet med Eiv
-        if (lastEivCase_ != 0) {
-            e4 = lastEivModulus_;
-            eivCase = lastEivCase_;
-        }
-    } else if (eivModulus_[ti]) {
-        e4 = *eivModulus_[ti];
-        eivCase = tr;
-    }
-
-    if (x0 > sigmap_) {
-        EivOutcome eiv;
-        if (rules_.emptyTranspositionEiv) {
-            // D4: Excel räknar Eiv med temperatur 0 och last 0
-            eiv = runEiv(x0, ref0, 0.0, 0.0);
-            issues_.push_back(makeIssue(
-                LineIssueKind::Warning, tr, LineField::Result,
-                "Spänningen utan tilläggslast vid transponeringstemperaturen blir " + num(x0) +
-                    " MPa, över σp. Excel räknar då Eiv med tomma värden (temperatur 0 och last 0), "
-                    "och resultatet beror på avrundningen."));
-        } else {
-            eiv = runEiv(x0, ref0, tTr, qe_);
-            issues_.push_back(makeIssue(
-                LineIssueKind::Warning, tr, LineField::Result,
-                "Spänningen utan tilläggslast vid transponeringstemperaturen blir " + num(x0) +
-                    " MPa, över σp. Eiv räknas för det tillståndet."));
-        }
-        if (eiv.status != EivStatus::Ok)
-            return failEiv(tr, eiv);
-        x0 = eiv.stressMpa;
-        e4 = eiv.modulusMpa;
-        eivCase = 0;
-        if (!std::isfinite(x0) || !(x0 > 0))
-            return fail(tr, "Tillståndsekvationen saknar lösning.");
-    } else if (rules_.lastEivModulus && eivCase != 0 && eivCase != tr) {
-        issues_.push_back(makeIssue(
-            LineIssueKind::Warning, tr, LineField::Result,
-            "Transponeringen använder Eiv från lastfall " + std::to_string(eivCase) +
-                ", som Excel, inte från lastfall " + std::to_string(tr) + "."));
-    }
-
-    const double relLength = k1_ / x0 / x0 - x0 / e4;
-    const double y = solveRoot(relLength * e4 * area_ / qTr / an_, e4 * area_ / 24 / qTr / an_, sigma0_);
-    if (!std::isfinite(y) || !(y > 0))
-        return fail(tr, "Tillståndsekvationen saknar lösning.");
-    const double k2 = (ep_ - e4) * qTr * an_ / ep_ / e4 / area_;
-    const double sigmaP0 =
-        solveRoot(ep_ * (relLength + alpha_ * tp_ + k2 * y), k1_ * ep_, sigma0_);
-    if (!std::isfinite(sigmaP0) || !(sigmaP0 > 0))
-        return fail(tr, "Tillståndsekvationen saknar lösning.");
-
-    res_.unloadedTranspositionStressMpa = x0;
-    res_.transpositionEivCase = eivCase;
-    res_.transpositionModulusMpa = e4;
-    res_.transpositionStressMpa = y * qTr * an_ / area_;
-    res_.epReferenceStressMpa = sigmaP0;
-    res_.epReferenceTempC = tTr;
-    epRef = StageRef{sigmaP0, tTr, ep_};
-    return true;
-}
-
-// Resultatkolumnerna för ett lastfall (planen 3.6) ur spänningen och E-modulen.
-void Calculator::fillResult(int id, double stress, double modulus)
-{
-    const auto i = static_cast<std::size_t>(id - 1);
-    LoadCaseResult& r = res_.cases[i];
-    r.resultantNPerM = resultant_[i];
-    r.modulusMpa = modulus;
-    r.sagM = (qe_ + ice_[i]) * an_ * an_ / (8 * stress * area_);
-    r.stressMpa = stress;
-    r.forceN = stress * area_;
-    r.mall = (2000 / an_) * (2000 / an_) * r.sagM;
-    if (fu_ != 0) {
-        const double percent = r.forceN / fu_ * 100;
-        r.utilizationPercent = percent;
-        r.overUtilization = percent > in_.constants.maxUtilizationPercent;
-    }
-    r.inclinedSagM = resultant_[i] * an_ * an_ / (8 * stress * area_);
-    r.swingAngleDeg = std::atan(wind_[i] / (ice_[i] + qe_)) * (180 / pi_);
-    r.inclinedMall = (2000 / an_) * (2000 / an_) * r.inclinedSagM;
-}
-
-// Sista delen: mellanvärdena, stakningsmallen och varningarna om utnyttjandegraden och Eiv i Ep.
-void Calculator::finish(LineResult& out)
-{
-    res_.mode = in_.mode;
-    res_.k1 = k1_;
-    res_.stakingMall = res_.cases[kLoadCaseCount - 1].mall;
-
-    if (!epEivCases_.empty())
-        issues_.push_back(makeIssue(LineIssueKind::Warning, 0, LineField::Result,
-                                    "Ep = Ei, och Excel räknar då Eiv också i Ep-stadiet (lastfall " +
-                                        joinIds(epEivCases_) + ")."));
-    std::vector<int> over;
-    for (const auto& c : res_.cases)
-        if (c.overUtilization)
-            over.push_back(c.id);
-    if (!over.empty())
-        issues_.push_back(makeIssue(LineIssueKind::Warning, 0, LineField::Result,
-                                    "Utnyttjandegraden är över " + num(in_.constants.maxUtilizationPercent) +
-                                        " % i lastfall " + joinIds(over) + "."));
-    out = res_;
-}
-
-// Hela räkningen i ordningen i planen 3.7 och 5.6.
-bool Calculator::run(LineResult& out)
-{
-    computeLoads();
-    k1_ = qe_ * qe_ * (an_ * an_) / (area_ * area_) / 24;
-
-    if (!solveStage(1, kEiCaseCount, StageRef{sigma0_, t0_, ei_}, true))
-        return false;
-    StageRef epRef;
-    if (!transpose(epRef))
-        return false;
-    // D5: Excel räknar Eiv också i Ep-stadiet när Ep = Ei
-    const bool epEiv = rules_.eivWhenEpEqualsEi && ep_ == ei_;
-    if (!solveStage(kEiCaseCount + 1, kLoadCaseCount, epRef, epEiv))
-        return false;
-    finish(out);
-    return true;
+    out.k1 = sr.k1;
+    out.unloadedTranspositionStressMpa = sr.unloadedTranspositionStressMpa;
+    out.transpositionEivCase = sr.transpositionEivIndex + 1;
+    out.transpositionModulusMpa = sr.transpositionModulusMpa;
+    out.transpositionStressMpa = sr.transpositionStressMpa;
+    out.epReferenceStressMpa = sr.epReferenceStressMpa;
+    out.epReferenceTempC = sr.epReferenceTempC;
+    out.stakingMall = out.cases[kLoadCaseCount - 1].mall;
+    return out;
 }
 
 } // namespace
@@ -794,16 +517,19 @@ double solveStateCubic(double c, double d, double pi, double sigmaRef, CalcMode 
     return std::isfinite(x) ? x : kNaN;
 }
 
-// Linberäkningen: validerar, räknar och samlar upplysningarna. Upplysningarna sorteras med
-// hela beräkningen först och sedan lastfall 1-15, i den ordning de uppstod.
+// Linberäkningen: validerar, räknar lasterna och kör motorn (calculateStaged). Upplysningarna
+// sorteras med hela beräkningen först och sedan lastfall 1-15, i den ordning de uppstod.
 LineCalculation calculateLine(const LineInput& input)
 {
     LineCalculation calc;
     if (validate(input, calc.issues)) {
-        LineResult result;
-        Calculator calculator(input, calc.issues);
-        if (calculator.run(result))
-            calc.result = result;
+        std::array<StageLoad, kLoadCaseCount> loads{};
+        std::array<CaseLoadInfo, kLoadCaseCount> info{};
+        computeLoads(input, calc.issues, loads, info);
+        StagedCalculation staged = calculateStaged(stagedInputFor(input, loads));
+        calc.issues.insert(calc.issues.end(), staged.issues.begin(), staged.issues.end());
+        if (staged.result)
+            calc.result = lineResultFor(input, *staged.result, info);
     }
     std::stable_sort(calc.issues.begin(), calc.issues.end(),
                      [](const LineIssue& a, const LineIssue& b) { return a.caseId < b.caseId; });
