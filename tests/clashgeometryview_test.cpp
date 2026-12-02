@@ -166,11 +166,16 @@ public:
 
 // Ritar geometrin i ett dolt fönster och skriver bilden till KALKYL_PROV_DIR/<name>. Kontrollerar
 // att något mer än bakgrunden ritades. Utan skärm hoppas bilden över och svaret är false.
-bool renderImage(const PoleGeometry& g, const std::string& name)
+bool renderImage(const PoleGeometry& g, const std::string& name, bool sheet = false)
 {
     TestWindow w;
     w.view->setGeometry(g);
     CHECK(w.view->geometry() == g);
+    if (sheet) {
+        w.view->setPalette(Palette::Sheet);
+        w.view->setTitle("Stp 379");
+        CHECK(w.view->palette() == Palette::Sheet && w.view->title() == "Stp 379");
+    }
     w.setOffscreen(true);
     w.show();
     if (!w.isOpen())
@@ -184,6 +189,20 @@ bool renderImage(const PoleGeometry& g, const std::string& name)
         if (px[i] != px[0] || px[i + 1] != px[1] || px[i + 2] != px[2])
             ++differs;
     CHECK(differs > 500);
+    if (sheet) {
+        // Utskriftens färger: ljusorange yta, blå FAS-prickar, röda TOPP-prickar och vit rubrikruta.
+        const auto count = [&](int r, int gr, int b) {
+            int n = 0;
+            for (std::size_t i = 0; i + 3 < px.size(); i += 4)
+                if (px[i] == r && px[i + 1] == gr && px[i + 2] == b)
+                    ++n;
+            return n;
+        };
+        CHECK(count(252, 213, 180) > 20000);
+        CHECK(count(0, 0, 255) > 20);
+        CHECK(count(255, 0, 0) > 20);
+        CHECK(count(255, 255, 255) > 300);
+    }
     std::error_code ec;
     std::filesystem::create_directories(KALKYL_PROV_DIR, ec);
     CHECK(gfx::encodePng(std::string(KALKYL_PROV_DIR) + "/" + name, px, pw, ph));
@@ -211,6 +230,8 @@ int main()
         PoleGeometry tension = triplex;
         tension.tension = true;
         renderImage(tension, "geometri_spann.png");
+        // Paletten Sheet som i redovisningen: B2 med simplex som i utskriften, bara prickarna.
+        renderImage(b2(), "geometri_blad.png", true);
     } else {
         std::cout << "ingen display - bilderna hoppas över" << std::endl;
     }

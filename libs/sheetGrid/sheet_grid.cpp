@@ -136,8 +136,10 @@ SheetPaste planSheetPaste(CellPos anchor, const std::vector<std::vector<std::str
     // Hur många rader datat flyttas upp: 1 när en överhoppad rubrikrad inte tar någon tabellrad.
     int dataShift = 0;
 
+    std::vector<CellEdit> edits;
+
     // Cellen som fältet landar i, eller false när fältet ignoreras (utanför, tomrad, ingen indata).
-    // Med growRows får raden ligga under tabellen.
+    // Med growRows får raden ligga under tabellen. En låst cell kan låsas upp av tidigare ändringar.
     const auto lands = [&](int r, int c, int& row, int& column) {
         row = anchor.row + r - dataShift;
         column = anchor.column + c;
@@ -146,7 +148,7 @@ SheetPaste planSheetPaste(CellPos anchor, const std::vector<std::vector<std::str
             return false;
         if (isPassiveRow(shape, row))
             return false;
-        return isInputCell(shape, row, column);
+        return isInputCell(shape, row, column) || (shape.opens && shape.opens(row, column, edits));
     };
     // Fältet som cellen tar emot, eller tomt svar när det inte passar.
     const auto acceptField = [&](int row, int column, const std::string& field) {
@@ -186,7 +188,6 @@ SheetPaste planSheetPaste(CellPos anchor, const std::vector<std::vector<std::str
     paste.rowsNeeded = shape.rowCount;
 
     // Kontroll före ändring, och sedan en ändring per fält.
-    std::vector<CellEdit> edits;
     for (int r = firstRow; r < blockRows; ++r) {
         const auto& fields = block[static_cast<std::size_t>(r)];
         for (std::size_t j = 0; j < fields.size(); ++j) {

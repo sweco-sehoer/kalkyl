@@ -7,8 +7,8 @@ ClashSpanDialog::ClashSpanDialog() { initializeComponent(); }
 void ClashSpanDialog::initializeComponent()
 {
     setTitle("Spann");
-    setContentSize(1000, 760);
-    setMinimumContentSize(640, 420);
+    setContentSize(1520, 900);
+    setMinimumContentSize(820, 560);
     setStartPosition(glaze::StartPosition::CenterOwner);
     setModal(true);
     setAcceptButton(closeBtn);
@@ -22,95 +22,272 @@ void ClashSpanDialog::initializeComponent()
     closeBtn.right = 16;
     closeBtn.bottom = 16;
 
-    body.name = "body";
-    body.x = 0;
-    body.y = 0;
-    body.anchors = {true, true, true, true};
-    body.right = 0;
-    body.anchorBottom = {"closeBtn", 12};
+    flikar.name = "flikar";
+    flikar.x = 0;
+    flikar.y = 0;
+    flikar.anchors = {true, true, true, true};
+    flikar.right = 0;
+    flikar.anchorBottom = {"closeBtn", 12};
+    flikar.setSelectedIndex(0);
 
-    titleLbl.name = "titleLbl";
-    titleLbl.setText("Spann");
-    titleLbl.setRole(glaze::Label::Role::Heading);
-    titleLbl.x = 16;
-    titleLbl.y = 16;
+    redovisningSida.name = "redovisningSida";
+    redovisningSida.setText("Redovisning");
 
-    modeLbl.name = "modeLbl";
-    modeLbl.setRole(glaze::Label::Role::Dim);
-    modeLbl.x = 16;
-    modeLbl.anchorTop = {"titleLbl", 4};
+    scenSida.name = "scenSida";
+    scenSida.setText("3D");
 
-    inputLbl.name = "inputLbl";
-    inputLbl.setWrap(true);
-    inputLbl.x = 16;
-    inputLbl.anchors = {true, true, true, false};
-    inputLbl.right = 16;
-    inputLbl.anchorTop = {"modeLbl", 12};
+    indataBlad.name = "indataBlad";
+    indataBlad.x = 16;
+    indataBlad.y = 16;
 
-    leftLbl.name = "leftLbl";
-    leftLbl.setText("Vänster vind (→)");
-    leftLbl.setRole(glaze::Label::Role::Accent);
-    leftLbl.x = 16;
-    leftLbl.anchorTop = {"inputLbl", 16};
+    resultatBlad.name = "resultatBlad";
+    resultatBlad.x = 16;
+    resultatBlad.anchorTop = {"indataBlad", 0};
 
-    leftList.name = "leftList";
-    leftList.x = 16;
-    leftList.anchors = {true, true, true, false};
-    leftList.right = 16;
-    leftList.anchorTop = {"leftLbl", 4};
-    leftList.setSortable(false);
-    leftList.setHeaderLines(3);
-    leftList.setColumns({{.text = "Par", .width = 130}, {.text = "FALL 1\ntopp Ei 1,0\nfas Ei 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 2\ntopp Ei 0,7\nfas Ei 1,0", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 3\ntopp Ei 1,0\nfas Ep 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 4\ntopp Ei 0,7\nfas Ep 1,0", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 5\ntopp Ep 1,0\nfas Ei 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 6\ntopp Ep 0,7\nfas Ei 1,0", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 7\ntopp Ep 1,0\nfas Ep 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 8\ntopp Ep 0,7\nfas Ep 1,0", .width = 96, .align = glaze::Align::Right}});
+    geo1View.name = "geo1View";
+    geo1View.setPalette(kalkyl::clashgeometryview::Palette::Sheet);
+    geo1View.x = 16;
+    geo1View.width = 560;
+    geo1View.height = 320;
+    geo1View.anchorTop = {"resultatBlad", 0};
 
-    rightLbl.name = "rightLbl";
-    rightLbl.setText("Höger vind (←)");
-    rightLbl.setRole(glaze::Label::Role::Accent);
-    rightLbl.x = 16;
-    rightLbl.anchorTop = {"leftList", 16};
+    geo2View.name = "geo2View";
+    geo2View.setPalette(kalkyl::clashgeometryview::Palette::Sheet);
+    geo2View.width = 560;
+    geo2View.height = 320;
+    geo2View.anchorLeft = {"geo1View", 16};
+    geo2View.anchorTop = {"resultatBlad", 0};
 
-    rightList.name = "rightList";
-    rightList.x = 16;
-    rightList.anchors = {true, true, true, false};
-    rightList.right = 16;
-    rightList.anchorTop = {"rightLbl", 4};
-    rightList.setSortable(false);
-    rightList.setHeaderLines(3);
-    rightList.setColumns({{.text = "Par", .width = 130}, {.text = "FALL 1\ntopp Ei 1,0\nfas Ei 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 2\ntopp Ei 0,7\nfas Ei 1,0", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 3\ntopp Ei 1,0\nfas Ep 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 4\ntopp Ei 0,7\nfas Ep 1,0", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 5\ntopp Ep 1,0\nfas Ei 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 6\ntopp Ep 0,7\nfas Ei 1,0", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 7\ntopp Ep 1,0\nfas Ep 0,7", .width = 96, .align = glaze::Align::Right}, {.text = "FALL 8\ntopp Ep 0,7\nfas Ep 1,0", .width = 96, .align = glaze::Align::Right}});
+    omLbl.name = "omLbl";
+    omLbl.setRole(glaze::Label::Role::Dim);
+    omLbl.setWrap(true);
+    omLbl.x = 16;
+    omLbl.anchors = {true, true, true, false};
+    omLbl.right = 16;
+    omLbl.anchorTop = {"geo1View", 16};
 
-    phaseTopLbl.name = "phaseTopLbl";
-    phaseTopLbl.setWrap(true);
-    phaseTopLbl.x = 16;
-    phaseTopLbl.anchors = {true, true, true, false};
-    phaseTopLbl.right = 16;
-    phaseTopLbl.anchorTop = {"rightList", 16};
+    scenVerktyg.name = "scenVerktyg";
+    scenVerktyg.dock = glaze::Dock::Top;
+    scenVerktyg.height = 108;
 
-    phasePhaseLbl.name = "phasePhaseLbl";
-    phasePhaseLbl.setWrap(true);
-    phasePhaseLbl.x = 16;
-    phasePhaseLbl.anchors = {true, true, true, false};
-    phasePhaseLbl.right = 16;
-    phasePhaseLbl.anchorTop = {"phaseTopLbl", 6};
+    visaLbl.name = "visaLbl";
+    visaLbl.setText("Visa");
+    visaLbl.setBuddy("visaDrop");
+    visaLbl.x = 16;
+    visaLbl.y = 8;
 
-    infoLbl.name = "infoLbl";
-    infoLbl.setRole(glaze::Label::Role::Dim);
-    infoLbl.setWrap(true);
-    infoLbl.x = 16;
-    infoLbl.anchors = {true, true, true, false};
-    infoLbl.right = 16;
-    infoLbl.anchorTop = {"phasePhaseLbl", 12};
+    visaDrop.name = "visaDrop";
+    visaDrop.setItems({"Alla lastfall", "Minsta avstånd fas–topp", "Minsta avstånd fas–fas", "Ett lastfall"});
+    visaDrop.setSelectedIndex(0);
+    visaDrop.setToolTip("Alla lastfall visar alla linbågar. Minsta avstånd visar parets linor i sina lastfall. Ett lastfall visar alla linor i ett lastfall.");
+    visaDrop.width = 210;
+    visaDrop.anchorLeft = {"visaLbl", 8};
+    visaDrop.y = 8;
+
+    stadiumDrop.name = "stadiumDrop";
+    stadiumDrop.setItems({"Ei och Ep", "Ei", "Ep"});
+    stadiumDrop.setSelectedIndex(0);
+    stadiumDrop.setToolTip("Stadium: ny lina (Ei), lina efter krypning (Ep) eller båda.");
+    stadiumDrop.width = 110;
+    stadiumDrop.anchorLeft = {"visaDrop", 8};
+    stadiumDrop.y = 8;
+
+    vindDrop.name = "vindDrop";
+    vindDrop.setItems({"Båda vindar", "Vänster vind", "Höger vind"});
+    vindDrop.setSelectedIndex(0);
+    vindDrop.setToolTip("Vindriktning. Vänster vind blåser åt höger sett från stolpe 1 mot stolpe 2.");
+    vindDrop.width = 130;
+    vindDrop.anchorLeft = {"stadiumDrop", 8};
+    vindDrop.y = 8;
+
+    lastfallDrop.name = "lastfallDrop";
+    lastfallDrop.setToolTip("Lastfallet i Ett lastfall.");
+    lastfallDrop.width = 100;
+    lastfallDrop.anchorLeft = {"vindDrop", 8};
+    lastfallDrop.y = 8;
+
+    ovrigaChk.name = "ovrigaChk";
+    ovrigaChk.setText("Övriga linor");
+    ovrigaChk.setChecked(true);
+    ovrigaChk.setToolTip("Visar linornas viloläge dämpat: i vyerna för minsta avstånd linorna utanför paret, i Ett lastfall alla linor.");
+    ovrigaChk.anchorLeft = {"lastfallDrop", 16};
+    ovrigaChk.y = 12;
+
+    ortoChk.name = "ortoChk";
+    ortoChk.setText("Ortografisk");
+    ortoChk.setToolTip("Ortografisk projektion i stället för perspektiv.");
+    ortoChk.anchorLeft = {"ovrigaChk", 16};
+    ortoChk.y = 12;
+
+    helaBtn.name = "helaBtn";
+    helaBtn.setText("Hela spannet");
+    helaBtn.setToolTip("Hela spannet i bild, sett snett ovanifrån.");
+    helaBtn.x = 16;
+    helaBtn.y = 44;
+
+    langsBtn.name = "langsBtn";
+    langsBtn.setText("Längs spannet");
+    langsBtn.setToolTip("Längs spannet från stolpe 1.");
+    langsBtn.anchorLeft = {"helaBtn", 8};
+    langsBtn.y = 44;
+
+    sidanBtn.name = "sidanBtn";
+    sidanBtn.setText("Från sidan");
+    sidanBtn.setToolTip("Från sidan med stolpe 1 till vänster.");
+    sidanBtn.anchorLeft = {"langsBtn", 8};
+    sidanBtn.y = 44;
+
+    uppifranBtn.name = "uppifranBtn";
+    uppifranBtn.setText("Uppifrån");
+    uppifranBtn.setToolTip("Rakt uppifrån med spannet uppåt i bilden.");
+    uppifranBtn.anchorLeft = {"sidanBtn", 8};
+    uppifranBtn.y = 44;
+
+    fasToppBtn.name = "fasToppBtn";
+    fasToppBtn.setText("Fas–topp");
+    fasToppBtn.setToolTip("Mot minsta avståndet mellan fas och topp.");
+    fasToppBtn.anchorLeft = {"uppifranBtn", 8};
+    fasToppBtn.y = 44;
+
+    fasFasBtn.name = "fasFasBtn";
+    fasFasBtn.setText("Fas–fas");
+    fasFasBtn.setToolTip("Mot minsta avståndet mellan fas och fas.");
+    fasFasBtn.anchorLeft = {"fasToppBtn", 8};
+    fasFasBtn.y = 44;
+
+    fas1Lbl.name = "fas1Lbl";
+    fas1Lbl.setText("■");
+    fas1Lbl.setColor(gfx::Color{80, 160, 255, 255});
+    fas1Lbl.x = 16;
+    fas1Lbl.y = 80;
+
+    fas1Txt.name = "fas1Txt";
+    fas1Txt.setText("FAS1");
+    fas1Txt.anchorLeft = {"fas1Lbl", 4};
+    fas1Txt.y = 80;
+
+    fas2Lbl.name = "fas2Lbl";
+    fas2Lbl.setText("■");
+    fas2Lbl.setColor(gfx::Color{70, 215, 170, 255});
+    fas2Lbl.anchorLeft = {"fas1Txt", 16};
+    fas2Lbl.y = 80;
+
+    fas2Txt.name = "fas2Txt";
+    fas2Txt.setText("FAS2");
+    fas2Txt.anchorLeft = {"fas2Lbl", 4};
+    fas2Txt.y = 80;
+
+    fas3Lbl.name = "fas3Lbl";
+    fas3Lbl.setText("■");
+    fas3Lbl.setColor(gfx::Color{175, 130, 255, 255});
+    fas3Lbl.anchorLeft = {"fas2Txt", 16};
+    fas3Lbl.y = 80;
+
+    fas3Txt.name = "fas3Txt";
+    fas3Txt.setText("FAS3");
+    fas3Txt.anchorLeft = {"fas3Lbl", 4};
+    fas3Txt.y = 80;
+
+    top1Lbl.name = "top1Lbl";
+    top1Lbl.setText("■");
+    top1Lbl.setColor(gfx::Color{255, 95, 85, 255});
+    top1Lbl.anchorLeft = {"fas3Txt", 16};
+    top1Lbl.y = 80;
+
+    top1Txt.name = "top1Txt";
+    top1Txt.setText("TOPP1");
+    top1Txt.anchorLeft = {"top1Lbl", 4};
+    top1Txt.y = 80;
+
+    top2Lbl.name = "top2Lbl";
+    top2Lbl.setText("■");
+    top2Lbl.setColor(gfx::Color{255, 120, 200, 255});
+    top2Lbl.anchorLeft = {"top1Txt", 16};
+    top2Lbl.y = 80;
+
+    top2Txt.name = "top2Txt";
+    top2Txt.setText("TOPP2");
+    top2Txt.anchorLeft = {"top2Lbl", 4};
+    top2Txt.y = 80;
+
+    minLbl.name = "minLbl";
+    minLbl.setText("■");
+    minLbl.setColor(gfx::Color{255, 230, 0, 255});
+    minLbl.anchorLeft = {"top2Txt", 16};
+    minLbl.y = 80;
+
+    minTxt.name = "minTxt";
+    minTxt.setText("Minsta avstånd");
+    minTxt.anchorLeft = {"minLbl", 4};
+    minTxt.y = 80;
+
+    scenInfo.name = "scenInfo";
+    scenInfo.setRole(glaze::Label::Role::Dim);
+    scenInfo.setWrap(true);
+    scenInfo.x = 16;
+    scenInfo.height = 48;
+    scenInfo.anchors = {true, false, true, true};
+    scenInfo.right = 16;
+    scenInfo.bottom = 8;
+
+    scen.name = "scen";
+    scen.x = 0;
+    scen.y = 0;
+    scen.anchors = {true, true, true, true};
+    scen.right = 0;
+    scen.anchorBottom = {"scenInfo", 8};
+    scen.onMouseMove = [this](glaze::Widget* s, glaze::CanvasMouseArgs& e) { scenMouseMove(s, e); };
 
     glaze::AppWindow::onLoad = [this](glaze::Widget* s, glaze::EventArgs& e) { onLoad(s, e); };
+    flikar.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { flikarChanged(s, e); };
+    visaDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { sceneChoiceChanged(s, e); };
+    stadiumDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { sceneChoiceChanged(s, e); };
+    vindDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { sceneChoiceChanged(s, e); };
+    lastfallDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { sceneChoiceChanged(s, e); };
+    ovrigaChk.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { sceneChoiceChanged(s, e); };
+    ortoChk.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { ortoChkChanged(s, e); };
+    helaBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { presetClicked(s, e); };
+    langsBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { presetClicked(s, e); };
+    sidanBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { presetClicked(s, e); };
+    uppifranBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { presetClicked(s, e); };
+    fasToppBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { presetClicked(s, e); };
+    fasFasBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { presetClicked(s, e); };
 
     root().adopt(closeBtn);
-    root().adopt(body);
-    body.adopt(titleLbl);
-    body.adopt(modeLbl);
-    body.adopt(inputLbl);
-    body.adopt(leftLbl);
-    body.adopt(leftList);
-    body.adopt(rightLbl);
-    body.adopt(rightList);
-    body.adopt(phaseTopLbl);
-    body.adopt(phasePhaseLbl);
-    body.adopt(infoLbl);
+    root().adopt(flikar);
+    flikar.adopt(redovisningSida);
+    flikar.adopt(scenSida);
+    redovisningSida.adopt(indataBlad);
+    redovisningSida.adopt(resultatBlad);
+    redovisningSida.adopt(geo1View);
+    redovisningSida.adopt(geo2View);
+    redovisningSida.adopt(omLbl);
+    scenSida.adopt(scenVerktyg);
+    scenSida.adopt(scenInfo);
+    scenSida.adopt(scen);
+    scenVerktyg.adopt(visaLbl);
+    scenVerktyg.adopt(visaDrop);
+    scenVerktyg.adopt(stadiumDrop);
+    scenVerktyg.adopt(vindDrop);
+    scenVerktyg.adopt(lastfallDrop);
+    scenVerktyg.adopt(ovrigaChk);
+    scenVerktyg.adopt(ortoChk);
+    scenVerktyg.adopt(helaBtn);
+    scenVerktyg.adopt(langsBtn);
+    scenVerktyg.adopt(sidanBtn);
+    scenVerktyg.adopt(uppifranBtn);
+    scenVerktyg.adopt(fasToppBtn);
+    scenVerktyg.adopt(fasFasBtn);
+    scenVerktyg.adopt(fas1Lbl);
+    scenVerktyg.adopt(fas1Txt);
+    scenVerktyg.adopt(fas2Lbl);
+    scenVerktyg.adopt(fas2Txt);
+    scenVerktyg.adopt(fas3Lbl);
+    scenVerktyg.adopt(fas3Txt);
+    scenVerktyg.adopt(top1Lbl);
+    scenVerktyg.adopt(top1Txt);
+    scenVerktyg.adopt(top2Lbl);
+    scenVerktyg.adopt(top2Txt);
+    scenVerktyg.adopt(minLbl);
+    scenVerktyg.adopt(minTxt);
 }

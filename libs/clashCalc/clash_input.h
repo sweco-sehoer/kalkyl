@@ -48,7 +48,7 @@ bool isEmptySpan(const StoredSpan& span);
 std::vector<StoredSpan> keptSpans(const std::vector<StoredSpan>& stored,
                                   const std::vector<poletable::PoleRow>& after);
 
-// Varifrån ett värde i stolpformuläret kommer: länkat (ur Linhöjder eller Stolptabell efter),
+// Varifrån ett värde i fliken Sammanslagning kommer: länkat (ur Linhöjder eller Stolptabell efter),
 // eget, stolpens Av FAS2 (kryssrutan), förvalet (Av FAS2 eller 25,0 m när länken saknar värdet)
 // eller saknas helt.
 enum class ValueSource { Linked, Manual, Fas2, Default, Missing };
@@ -143,6 +143,24 @@ struct DocLines {
     std::vector<std::string> missing;
 };
 
+// Det detaljfönstret visar men beräkningen inte läser. Ingår inte i signaturen.
+struct LineInfo {
+    std::string name;
+    double tensionMpa = 0;
+    ShownValue height;                     // spannets linhöjd och varifrån den kommer
+};
+struct PoleInfo {
+    std::string poleType;
+    std::optional<double> groundZM;        // Koordinat Z mark (poletable::kHeight)
+    std::optional<double> breakAngleGon;   // stolpens brytvinkel, också vid Spänn där indatat har 0
+};
+struct SpanInfo {
+    LineInfo phase;
+    std::optional<LineInfo> top1;
+    std::optional<LineInfo> top2;
+    std::array<PoleInfo, 2> poles;
+};
+
 // Ett spann i listan: raderna, etiketten ("ST0378–ST0379"), läget (med, inte med eller kan inte
 // räknas), orsakerna (9.8.2 eller 9.8.3, i ordning), anmärkningarna (9.8.4), indatat när spannet
 // kan räknas och signaturen (tom utan indata).
@@ -159,13 +177,13 @@ struct PlannedSpan {
     std::optional<SpanInput> input;
     std::string signature;
     std::vector<std::string> shortNotes;   // de korta formerna av notes, lika många och i samma ordning
+    std::optional<SpanInfo> info;          // namn, σ₀, linhöjd, stolptyp och Z mark; tomt utan indata
 };
 
 // Spannen mellan grannraderna i listan, med indatat ur stolptabellerna, det sparade (poles, spans),
 // linhöjderna och topplinans Av (heights) och linorna. Av och linhöjder tas med poleValues och
-// spanValues. Läget Excel räknar FAS1 och FAS3 med det största av deras Av (ytterfasernas Av i
-// Linhöjder), läget Ny varje fas med sitt. Räknar linornas lastfall med linecalc::calculateClashLine
-// för spannets linhöjd (25,0 m när den saknas, med anmärkning).
+// spanValues, och varje fas räknas med sitt eget Av i båda lägena. Räknar linornas lastfall med
+// linecalc::calculateClashLine för spannets linhöjd (25,0 m när den saknas, med anmärkning).
 std::vector<PlannedSpan> planSpans(const std::vector<poletable::PoleRow>& before,
                                    const std::vector<poletable::PoleRow>& after,
                                    const std::vector<StoredPole>& poles,

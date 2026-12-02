@@ -60,7 +60,10 @@ struct SheetCellView {
     std::string toolTip;
     bool operator==(const SheetCellView&) const = default;
 };
-SheetCellView sheetCell(SheetItem item, const StoredPole& pole, const SheetPoleInfo& info, CalcMode mode);
+SheetCellView sheetCell(SheetItem item, const StoredPole& pole, const SheetPoleInfo& info);
+
+// Låses cellen upp när stolpens kedja blir Häng? Används när en inklistring byter kedjan.
+bool opensWithSuspension(SheetItem item, const StoredPole& pole);
 
 // Texten i en cell som radens värde: kanonisk decimaltext för ett tal (tom text ger ""), stolptypen
 // trimmad, kedjan "Häng" eller "Spänn" (tom text ger Häng) och kryssrutan "true" eller "false" (ja,

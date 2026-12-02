@@ -697,6 +697,70 @@ void testDocValues()
         CHECK(again.value()[0].reference == "Ny källa åäö");
 }
 
+// Projektnamn och Projektnummer (gruppen Projekt i Dokumentation): nycklarna, tur och retur med
+// referens genom publicering och ny öppning, inledande nollor som text, tomt värde med referens,
+// och att båda tomma tar bort raden. Schemat är oförändrat (steg 12, 22 tabeller).
+void testProjectKeys()
+{
+    CHECK(projectdb::kProjectNameKey == "project_name");
+    CHECK(projectdb::kProjectNumberKey == "project_number");
+    const std::string path = join(g_share, "Projektnamn.kalkyl");
+    auto created = projectdb::ProjectDb::create(path, "Projektnamn", options());
+    CHECK(created.ok());
+    if (!created.ok())
+        return;
+    projectdb::ProjectDb& p = created.value();
+    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(projectdb::setDocValue(p, {std::string(projectdb::kProjectNameKey), "Luftledning åäö 379–380", "Offert åäö"}).ok());
+    CHECK(projectdb::setDocValue(p, {std::string(projectdb::kProjectNumberKey), "007", "Uppdrag 1"}).ok());
+    CHECK(publishNow(p));
+    p.close();
+
+    auto reopened = projectdb::ProjectDb::open(path, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    projectdb::ProjectDb& q = reopened.value();
+    auto values = projectdb::docValues(q);
+    CHECK(values.ok() && values.value().size() == 2);
+    if (values.ok() && values.value().size() == 2) {
+        // Nyckelordning: project_name före project_number.
+        CHECK(values.value()[0].key == "project_name");
+        CHECK(values.value()[0].value == "Luftledning åäö 379–380");
+        CHECK(values.value()[0].reference == "Offert åäö");
+        CHECK(values.value()[1].key == "project_number");
+        CHECK(values.value()[1].value == "007");
+        CHECK(values.value()[1].reference == "Uppdrag 1");
+    }
+
+    // Tomt värde med kvar referens behåller raden. Tomt värde och tom referens tar bort den.
+    CHECK(projectdb::setDocValue(q, {std::string(projectdb::kProjectNumberKey), "", "Uppdrag 1"}).ok());
+    auto kept = projectdb::docValues(q);
+    CHECK(kept.ok() && kept.value().size() == 2);
+    if (kept.ok() && kept.value().size() == 2)
+        CHECK(kept.value()[1].value.empty() && kept.value()[1].reference == "Uppdrag 1");
+    CHECK(projectdb::setDocValue(q, {std::string(projectdb::kProjectNumberKey), "", ""}).ok());
+    CHECK(projectdb::setDocValue(q, {std::string(projectdb::kProjectNameKey), "", ""}).ok());
+    auto none = projectdb::docValues(q);
+    CHECK(none.ok() && none.value().empty());
+
+    // Linraderna rörs inte av projektnycklarna, och en lina på fel nyckel nekas som förut.
+    CHECK(projectdb::setDocValue(q, {std::string(projectdb::kProjectNumberKey), "0012", ""}).ok());
+    CHECK(projectdb::setDocValue(q, {std::string(projectdb::kPhaseConductorKey), "Okänd lina", ""}).error().code ==
+          ErrorCode::Invalid);
+    CHECK(publishNow(q));
+    q.close();
+    auto again = projectdb::ProjectDb::open(path, options());
+    CHECK(again.ok());
+    if (!again.ok())
+        return;
+    auto last = projectdb::docValues(again.value());
+    CHECK(last.ok() && last.value().size() == 1);
+    if (last.ok() && last.value().size() == 1)
+        CHECK(last.value()[0].key == "project_number" && last.value()[0].value == "0012");
+}
+
 // Linkopiorna: kopiering, återanvändning med andra versaler, Samma, okänd lina, rensning av
 // oanvända linor, uppdatering från registret och ogiltiga linor.
 void testConductorCopies()
@@ -5060,6 +5124,7 @@ int main()
     testMigrateFromV030();
     testMissingTablesRejected();
     testDocValues();
+    testProjectKeys();
     testConductorCopies();
     testNormalSpanRoundTrip();
     testNormalSpanLinking();

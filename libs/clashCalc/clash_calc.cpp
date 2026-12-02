@@ -41,6 +41,7 @@ struct ClashRules {
     bool caseBLastStage = false;        // E12, E13: caseB gäller bara den sista stadiekombinationen
     bool sampledDistance = false;       // Z3 (S14): minsta avståndet mellan 20 × 20 punkter
     bool topAvFromPhase2 = false;       // S15: topplinans utslag räknas med Av Fas2
+    bool liftByWholeForce = false;      // S16: kedjan vänds uppåt först när V < 0
 };
 
 // Reglerna för ett läge.
@@ -50,6 +51,7 @@ ClashRules rulesFor(CalcMode mode) {
         r.chainWindZero = r.roundStakingMall = r.roundPhaseAngle = r.legacyPi = true;
         r.quadrantBearing = r.tripleRadiusSimple = r.yokeAbsValues = true;
         r.windwardByReference = r.caseBLastStage = r.sampledDistance = r.topAvFromPhase2 = true;
+        r.liftByWholeForce = true;
     }
     return r;
 }
@@ -184,14 +186,16 @@ SwingCore swingCore(const SpanInput& in, int k, Wire wire, Stage stage, int case
         rad = std::atan(teck * c.windNPerM / (c.iceNPerM + ll->selfWeightNPerM));
     } else {
         double x;
+        const double down = V - Gk * g / 2.0;
         if (r.chainWindZero) {
             // Excels uttryck med qvind = 0, rad 1639-1641.
             x = ((H - 0.0) * Lk + 0.0) / ((V - Gk * g) * Lk + Gk * g * Lk / 2.0);
         } else {
-            x = (H - W / 2.0) / (V - Gk * g / 2.0);
+            x = (H - W / 2.0) / down;
         }
         rad = std::atan(x);
-        if (V < 0) rad += piG;   // lyft
+        // Lyft: kedjan pekar uppåt när momentets lodräta del är negativ (S16), i Excel när V < 0.
+        if ((r.liftByWholeForce ? V : down) < 0) rad += piG;
     }
     double gon = rad / genhet;
     double used = rad;
@@ -217,6 +221,12 @@ double swingRad(const SpanInput& in, Wire wire, Stage stage, int caseNo) {
 
 // Antalet delledare på linan: topplinorna är alltid simplex, faserna följer faskonfigurationen.
 int lineCount(const SpanInput& in, Wire w) { return isTop(w) ? 1 : bundleCount(in.settings.bundle); }
+
+// Kedjans ände (N, E, Z) vid stolpe k när kedjan har vinkeln phi (rad) ur fästet F: längden Lk i
+// vinkeln mot lodlinjen, åt bisektrisens riktning d.
+V3 chainEndAt(const V3& F, const Dir& d, double Lk, double phi) {
+    return {F[0] + Lk * std::sin(phi) * d.uN, F[1] + Lk * std::sin(phi) * d.uE, F[2] - Lk * std::cos(phi)};
+}
 
 // Linans ändpunkt (N, E, Z) vid stolpe k (0 eller 1) för delledaren sub: kedjans fäste, utslaget, och
 // duplexens och triplexens delledare (calcLindata, rad 7907-8374). Spännstolpen fäster i infästningen.
@@ -250,7 +260,7 @@ V3 endPoint(const SpanInput& in, int k, Wire wire, int sub, Stage stage, int cas
     const double phi = swingCore(in, k, wire, stage, caseNo, wind).usedRad;
     const int j = top ? 1 : phaseIndex(wire);
     const double Lk = top ? P.topHolderLengthM : P.chainLengthM[static_cast<std::size_t>(j)];
-    const V3 inf = {F[0] + Lk * std::sin(phi) * d.uN, F[1] + Lk * std::sin(phi) * d.uE, F[2] - Lk * std::cos(phi)};
+    const V3 inf = chainEndAt(F, d, Lk, phi);
     if (count == 1) return inf;
 
     if (count == 2) {
@@ -427,7 +437,7 @@ struct Tracker {
 
 // Lägger in ett avstånd i det globala minsta för paret om det är strikt mindre (som VBA:n).
 void offer(Tracker& tr, const PairCtx& c, double d, bool firstHundred, int caseHundred, int caseSeventy, Stage stA,
-           Stage stB, Wind wind, int caseNo, const V3& pa, const V3& pb) {
+           Stage stB, Wind wind, int caseNo, const V3& pa, const V3& pb, int subHundred, int subSeventy) {
     if (c.topTop()) return;
     double& best = c.phasePhase() ? tr.dPP : tr.dPT;
     if (!(d < best)) return;
@@ -445,6 +455,10 @@ void offer(Tracker& tr, const PairCtx& c, double d, bool firstHundred, int caseH
     cl.stageB = stB;
     cl.pointA = pa;
     cl.pointB = pb;
+    cl.loadCaseA = firstHundred ? caseHundred : caseSeventy;
+    cl.loadCaseB = firstHundred ? caseSeventy : caseHundred;
+    cl.subA = firstHundred ? subHundred : subSeventy;
+    cl.subB = firstHundred ? subSeventy : subHundred;
 }
 
 // Resultattabellens kolumn (FALL 0-7) för stadiekombinationen och rollerna (3.8): fas–topp får det udda
@@ -718,7 +732,8 @@ private:
                 roleTab[i - 7][n - 18] = excelFirstHundred(c, wind, i, n, refN, refE);
                 if (!error_.empty()) return;
             }
-        const bool roleFinal = roleTab[5][5];
+        // Rollen i det senast prövade varvet. Den väljer FALL-kolumnen och rollerna i Case 2.
+        bool roleFinal = roleTab[5][5];
         bool caseBFinal = false;
         const int w = static_cast<int>(wind);
 
@@ -733,15 +748,20 @@ private:
                 double minW = 1e6;
                 // Tabellerna för Case 2-villkoret, per (första har 100 %, e, f).
                 std::optional<CaseBTables> tabs[2][3][3];
-                for (int e = 0; e <= 2; ++e)
-                    for (int f = 0; f <= 2; ++f)
+                // Delledarnas gränser följer rollen i det senaste varvet, och rollen kan växla mitt i slingan.
+                // För många f ger då nästa e (line_5 och line_7), och för många e avslutar (line_6 och line_8).
+                int emax = 2, fmax = 2;
+                enum class Jump { None, NextE, Done };
+                const auto onePair = [&](int e, int f) {
                         for (int i = 7; i <= 12; ++i)
                             for (int j = 0; j < kPointCount; ++j)
                                 for (int n = 18; n <= 23; ++n) {
                                     const bool hf = roleTab[i - 7][n - 18];
-                                    const int emax = (hf ? c.n1 : c.n2) - 1;
-                                    const int fmax = (hf ? c.n2 : c.n1) - 1;
-                                    if (e > emax || f > fmax) continue;
+                                    roleFinal = hf;
+                                    emax = (hf ? c.n1 : c.n2) - 1;
+                                    fmax = (hf ? c.n2 : c.n1) - 1;
+                                    if (f > fmax) return Jump::NextE;
+                                    if (e > emax) return Jump::Done;
                                     const Wire wh = hf ? c.a : c.b, ws = hf ? c.b : c.a;
                                     const Stage sh = hf ? sp : sq, ss = hf ? sq : sp;
                                     const LineData& dh = geo_.line(wh, sh, i, wind);
@@ -758,9 +778,18 @@ private:
                                         const V3& pm = ps[static_cast<std::size_t>(m)];
                                         const double d = dist3(pj, pm);
                                         if (d < minW) minW = d;
-                                        offer(tr_, c, d, hf, i, n, sp, sq, wind, caseB ? 2 : 1, hf ? pj : pm, hf ? pm : pj);
+                                        offer(tr_, c, d, hf, i, n, sp, sq, wind, caseB ? 2 : 1, hf ? pj : pm, hf ? pm : pj, e, f);
                                     }
                                 }
+                        return Jump::None;
+                };
+                bool done = false;
+                for (int e = 0; e <= emax && !done; ++e)
+                    for (int f = 0; f <= fmax; ++f) {
+                        const Jump jump = onePair(e, f);
+                        done = jump == Jump::Done;
+                        if (jump != Jump::None) break;
+                    }
                 row.cells[static_cast<std::size_t>(w)][static_cast<std::size_t>(fallColumn(c, p, q, roleFinal))].case1 = minW;
                 caseBFinal = caseB;
             }
@@ -790,7 +819,7 @@ private:
                                         const double d = dist3(pj, pm);
                                         if (d < minB) minB = d;
                                         offer(tr_, c, d, roleFinal, i, n, sp, sq, wind, 2, roleFinal ? pj : pm,
-                                              roleFinal ? pm : pj);
+                                              roleFinal ? pm : pj, e, f);
                                     }
                                 }
                 row.cells[static_cast<std::size_t>(w)][static_cast<std::size_t>(fallColumn(c, p, q, roleFinal))].case2 = minB;
@@ -860,7 +889,7 @@ private:
                                         const V3 ph = arcAbsolute(in_, dh.arcs[static_cast<std::size_t>(e)], ad->u);
                                         const V3 ps = arcAbsolute(in_, ds.arcs[static_cast<std::size_t>(f)], ad->v);
                                         offer(tr_, c, ad->distanceM, hf, i, n, sp, sq, wind, caseNo, hf ? ph : ps,
-                                              hf ? ps : ph);
+                                              hf ? ps : ph, e, f);
                                     }
                         return best;
                     };
@@ -949,6 +978,74 @@ std::array<std::array<double, 3>, kPointCount> wirePoints(const SpanInput& in, W
 // Linbågen relativt FAS2 vid stolpe 1.
 Arc wireArc(const SpanInput& in, Wire wire, int sub, Stage stage, int caseNo, Wind wind) {
     return arcOf(in, wire, sub, stage, caseNo, wind);
+}
+
+// Antalet delledare på linan: 1 för topplinorna, faskonfigurationens för faserna.
+int subCount(const SpanInput& in, Wire wire) { return lineCount(in, wire); }
+
+// Linan finns när den är en fas, eller en topplina med lastfallstabell och infästning på båda stolparna
+// (samma regel som tabellens rader och beräkningen).
+bool wireExists(const SpanInput& in, Wire wire) {
+    switch (wire) {
+    case Wire::Top1: return in.top1 && in.pole1.top1 && in.pole2.top1;
+    case Wire::Top2: return in.top2 && in.pole1.top2 && in.pole2.top2;
+    default: return true;
+    }
+}
+
+// Lastfallet har vind för linan när vindfaktorn M inte är 0. En lina som saknas har ingen vind.
+bool caseHasWind(const SpanInput& in, Wire wire, Stage stage, int caseNo) {
+    const LineLoads* ll = loadsOf(in, wire);
+    if (ll == nullptr || caseNo < 1 || caseNo > kCaseCount) return false;
+    return caseLoadOf(*ll, stage, caseNo).windFactor != 0;
+}
+
+// Kedjan vid stolpe pole: infästningen, kedjans ände efter utslaget och delledarnas fästen. Spänn har
+// ingen kedja, så änden är infästningen. En lina som saknas ger tomma punkter.
+ChainPoints chainPoints(const SpanInput& in, int pole, Wire wire, Stage stage, int caseNo, Wind wind) {
+    ChainPoints out;
+    out.subCount = lineCount(in, wire);
+    if (loadsOf(in, wire) == nullptr) return out;
+    const PoleInput& P = poleOf(in, pole);
+    const Dir d = dirOf(in, P);
+    const V3 F = fixedPoint(P, d, offsetOf(P, wire));
+    out.attachment = F;
+    if (P.chain == Chain::Tension) {
+        out.end = F;
+    } else {
+        const bool top = isTop(wire);
+        const int j = top ? 1 : phaseIndex(wire);
+        const double Lk = top ? P.topHolderLengthM : P.chainLengthM[static_cast<std::size_t>(j)];
+        out.end = chainEndAt(F, d, Lk, swingCore(in, pole, wire, stage, caseNo, wind).usedRad);
+    }
+    for (int sub = 0; sub < out.subCount; ++sub)
+        out.subs[static_cast<std::size_t>(sub)] = endPoint(in, pole, wire, sub, stage, caseNo, wind);
+    return out;
+}
+
+// Linbågen i N, E, Z: arkets 20 punkter i läget Excel, och samples punkter (minst 2) längs bågen i
+// läget Ny. Tom för en lina som saknas.
+std::vector<std::array<double, 3>> wireCurve(const SpanInput& in, Wire wire, int sub, Stage stage, int caseNo,
+                                             Wind wind, int samples) {
+    if (loadsOf(in, wire) == nullptr) return {};
+    if (rulesFor(in.settings.mode).sampledDistance) {
+        const auto pts = excelPoints(in, wire, sub, stage, caseNo, wind);
+        return std::vector<V3>(pts.begin(), pts.end());
+    }
+    const int count = std::max(samples, 2);
+    const Arc a = arcOf(in, wire, sub, stage, caseNo, wind);
+    std::vector<V3> pts;
+    pts.reserve(static_cast<std::size_t>(count));
+    for (int j = 0; j < count; ++j) pts.push_back(arcAbsolute(in, a, static_cast<double>(j) / (count - 1)));
+    return pts;
+}
+
+// Strecket på spannlinjen: vågräta avståndet (N, E) från stolpe 1:s FAS2 till minimumets punkt på
+// parets första lina, delat med spannlängden. Inte begränsat till 0-1.
+double spanFraction(const SpanInput& in, const Closest& closest) {
+    const double length = hypot2(in.pole2.northM - in.pole1.northM, in.pole2.eastM - in.pole1.eastM);
+    if (!(length > 0)) return 0.0;
+    return hypot2(closest.pointA[0] - in.pole1.northM, closest.pointA[1] - in.pole1.eastM) / length;
 }
 
 // Bisektrisens bäring vid stolpe 1 och 2 (gon). Läget Ny: θ + 100 − β₁/2 och θ + 100 + β₂/2 normerat.

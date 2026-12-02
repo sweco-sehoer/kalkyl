@@ -34,14 +34,14 @@ using kalkyl::projectdb::Stage;
 using kalkyl::projectdb::Wire;
 
 // Raderna i Dokumentation som väljer lina: Faslina, Topplina vänster och Topplina höger.
-// Indexet är platsen i kConductorRows och kConductorKeys. Rad 1 (Konfiguration) har en fast
-// rullista. Raderna 0-3 visas alltid och står först, så radens plats i tabellen är också
-// dess plats i kByggPmRows.
-constexpr int kConductorRows[] = {0, 2, 3};
+// Indexet är platsen i kConductorKeys. Raden Konfiguration har en fast rullista. Radernas
+// plats i tabellen och i kByggPmRows hittas på nyckeln (defIndexForKey, shownRowOfKey).
 constexpr std::string_view kConductorKeys[] = {kalkyl::projectdb::kPhaseConductorKey,
                                                kalkyl::projectdb::kTopLeftConductorKey,
                                                kalkyl::projectdb::kTopRightConductorKey};
-// Platsen för Topplina höger i kConductorRows. Den har valet "Samma" överst i rullistan:
+// Nyckeln för raden Konfiguration.
+constexpr const char* kConfigurationKey = "configuration";
+// Platsen för Topplina höger i kConductorKeys. Den har valet "Samma" överst i rullistan:
 // samma lina som Topplina vänster.
 constexpr std::size_t kRightTopIndex = 2;
 constexpr const char* kSameText = "Samma";
@@ -59,6 +59,7 @@ constexpr int kLcUtilColumn = 8;
 const std::string kNl(1, char{10});
 
 // Gruppernas bakgrundsfärger i Dokumentation, halvgenomskinliga så att de fungerar i ljust och mörkt läge.
+const gfx::Color kTeal{30, 175, 165, 56};
 const gfx::Color kBlue{60, 130, 210, 56};
 const gfx::Color kGreen{70, 170, 90, 56};
 const gfx::Color kAmber{220, 160, 40, 56};
@@ -69,10 +70,10 @@ const gfx::Color kRose{210, 90, 140, 56};
 // Right: bara när Topplina höger är en egen lina.
 enum class Side { Both, Left, Right };
 
-// Hur Värde matas in. Choice: rullista (linorna och konfigurationen, satta separat). Övriga är
-// talfält där användaren bara skriver talet, och enheten visas efter talet (MPa, m, °C, Mall).
-// Antalet decimaler följer det användaren skrivit.
-enum class Unit { Choice, Mpa, Meter, Celsius, Mall };
+// Hur Värde matas in. Choice: rullista (linorna och konfigurationen, satta separat). Text: en
+// vanlig textcell. Övriga är talfält där användaren bara skriver talet, och enheten visas efter
+// talet (MPa, m, °C, Mall). Antalet decimaler följer det användaren skrivit.
+enum class Unit { Choice, Text, Mpa, Meter, Celsius, Mall };
 
 // Lina och skede för de sex normalspannsraderna.
 using Ns = std::pair<Wire, Stage>;
@@ -80,7 +81,7 @@ using Ns = std::pair<Wire, Stage>;
 // En rad i Dokumentation: texten (och texten när topplinorna är samma), färgen, när den visas,
 // hur värdet matas in, nyckeln i projektet (tom för beräkningsraderna, vars nyckel kommer ur
 // ns eller lc), förvalet för Värde, lina och skede för normalspannsraderna (ns) och för
-// linberäkningsraderna (lc). Raderna 0-3 visas alltid.
+// linberäkningsraderna (lc). Raderna med Side::Both visas alltid.
 struct ByggPmRowDef {
     const char* label;
     const char* sameLabel;
@@ -94,6 +95,8 @@ struct ByggPmRowDef {
 };
 
 const ByggPmRowDef kByggPmRows[] = {
+    {"Projektnamn", nullptr, &kTeal, Side::Both, Unit::Text, "project_name", "", std::nullopt, std::nullopt},
+    {"Projektnummer", nullptr, &kTeal, Side::Both, Unit::Text, "project_number", "", std::nullopt, std::nullopt},
     {"Faslina", nullptr, &kBlue, Side::Both, Unit::Choice, "phase_conductor", "", std::nullopt, std::nullopt},
     {"Konfiguration", nullptr, &kBlue, Side::Both, Unit::Choice, "configuration", "Singel", std::nullopt, std::nullopt},
     {"Topplina vänster", nullptr, &kBlue, Side::Both, Unit::Choice, "top_conductor_left", "", std::nullopt, std::nullopt},
@@ -143,9 +146,6 @@ constexpr NewProjectDefault kNewProjectDefaults[] = {
     {"temp_min", "-50", false},
 };
 
-// Platsen för Topplina höger i kByggPmRows. Dess värde avgör läget.
-constexpr std::size_t kRightTopDef = 3;
-
 // Radens nyckel i projektet: den fasta nyckeln, eller normalspanns- eller linberäkningsnyckeln
 // ur lina och skede.
 std::string rowKey(const ByggPmRowDef& d)
@@ -164,6 +164,32 @@ std::size_t defIndexForKey(const std::string& key)
         if (rowKey(kByggPmRows[i]) == key)
             return i;
     return kRowCount;
+}
+
+// Platsen i kByggPmRows för Topplina höger. Dess värde avgör läget.
+std::size_t rightTopDef()
+{
+    return defIndexForKey(std::string(kConductorKeys[kRightTopIndex]));
+}
+
+// Radens plats i tabellen för nyckeln key, när den visas, annars -1. shown är tabellens rader
+// som platser i kByggPmRows.
+int shownRowOfKey(const std::vector<std::size_t>& shown, const std::string& key)
+{
+    const std::size_t def = defIndexForKey(key);
+    for (std::size_t r = 0; r < shown.size(); ++r)
+        if (shown[r] == def)
+            return static_cast<int>(r);
+    return -1;
+}
+
+// Textcellen för en enhet av typen Text: vanlig text, tomt tillåtet. readOnly låser cellen.
+glaze::DataGrid::EditorSpec textEditor(bool readOnly)
+{
+    glaze::DataGrid::EditorSpec spec;
+    spec.editor = glaze::DataGrid::Editor::Text;
+    spec.readOnly = readOnly;
+    return spec;
 }
 
 // Talfältet för en enhet: enheten som suffix efter talet, tomt tillåtet och decimalerna i den
@@ -1388,10 +1414,13 @@ void MainWindow::fillConductorChoices()
     rightNames.push_back(kSameText);
     rightNames.insert(rightNames.end(), names.begin(), names.end());
 
-    for (std::size_t i = 0; i < std::size(kConductorRows); ++i) {
-        const int row = kConductorRows[i];
+    for (std::size_t i = 0; i < std::size(kConductorKeys); ++i) {
+        const std::string key(kConductorKeys[i]);
+        const int row = shownRowOfKey(byggPmShown_, key);
+        if (row < 0)
+            continue;
         const bool right = (i == kRightTopIndex);
-        const std::string text = byggPmValues_[static_cast<std::size_t>(row)][0];
+        const std::string text = byggPmValues_[defIndexForKey(key)][0];
 
         glaze::DataGrid::EditorSpec spec;
         if (names.empty() && !right) {
@@ -1431,7 +1460,7 @@ void MainWindow::fillConductorChoices()
 // Värdena läses ur byggPmValues_, som är sanningen om vad projektet innehåller.
 void MainWindow::rebuildByggPm()
 {
-    byggPmSplit_ = byggPmValues_[kRightTopDef][0] != kSameText;
+    byggPmSplit_ = byggPmValues_[rightTopDef()][0] != kSameText;
 
     // Raderna som syns i det här läget, med rätt text.
     std::vector<glaze::DataGrid::Row> rows;
@@ -1465,12 +1494,15 @@ void MainWindow::rebuildByggPm()
     configuration.editor = glaze::DataGrid::Editor::Choice;
     configuration.choices = {"Singel", "Duplex", "Triplex"};
     configuration.readOnly = readOnly();
-    byggPmGrid.setCellEditor(1, kValueColumn, configuration);
+    if (const int configurationRow = shownRowOfKey(byggPmShown_, kConfigurationKey); configurationRow >= 0)
+        byggPmGrid.setCellEditor(configurationRow, kValueColumn, configuration);
 
     for (std::size_t r = 0; r < byggPmShown_.size(); ++r) {
         const int row = static_cast<int>(r);
         const Unit unit = kByggPmRows[byggPmShown_[r]].unit;
-        if (unit != Unit::Choice)
+        if (unit == Unit::Text)
+            byggPmGrid.setCellEditor(row, kValueColumn, textEditor(readOnly()));
+        else if (unit != Unit::Choice)
             byggPmGrid.setCellEditor(row, kValueColumn, numberEditor(unit, false, readOnly()));
         if (readOnly())
             byggPmGrid.setCellEditor(row, kValueColumn + 1, {glaze::DataGrid::Editor::None});
@@ -1498,8 +1530,8 @@ void MainWindow::byggPmGridCommitted(glaze::Widget*, glaze::CellChangeArgs& e)
 
     bool ok = true;
     bool conductorRow = false;
-    for (std::size_t i = 0; i < std::size(kConductorRows); ++i) {
-        if (e.row != kConductorRows[i] || e.column != kValueColumn)
+    for (std::size_t i = 0; i < std::size(kConductorKeys); ++i) {
+        if (e.row != shownRowOfKey(byggPmShown_, std::string(kConductorKeys[i])) || e.column != kValueColumn)
             continue;
         conductorRow = true;
         const std::string text = byggPmGrid.cell(e.row, kValueColumn);
@@ -1809,8 +1841,8 @@ void MainWindow::byggPmGridContextMenu(glaze::Widget*, glaze::ContextMenuArgs& e
     const ByggPmRowDef& d = kByggPmRows[def];
 
     int conductorIndex = -1;
-    for (std::size_t i = 0; i < std::size(kConductorRows); ++i)
-        if (kConductorRows[i] == row)
+    for (std::size_t i = 0; i < std::size(kConductorKeys); ++i)
+        if (shownRowOfKey(byggPmShown_, std::string(kConductorKeys[i])) == row)
             conductorIndex = static_cast<int>(i);
     if (conductorIndex < 0 && !d.ns && !d.lc)
         return;
@@ -3151,7 +3183,7 @@ void MainWindow::fillClashGrid()
         const cc::SheetPoleInfo info = clashPoleInfo(i);
         std::vector<cc::SheetCellView> column;
         for (const auto& def : defs)
-            column.push_back(cc::sheetCell(def.item, pole, info, clashSettings_.mode));
+            column.push_back(cc::sheetCell(def.item, pole, info));
         clashCells_.push_back(std::move(column));
     }
 
@@ -3240,6 +3272,20 @@ void MainWindow::fillClashGrid()
         shape.isInput = [this](int row, int column) {
             const auto c = static_cast<std::size_t>(column - 1);
             return column >= 1 && c < clashCells_.size() && clashCells_[c][static_cast<std::size_t>(row)].enabled;
+        };
+        // En inklistring som sätter Kedja till Häng låser upp spaltens celler för resten av blocket.
+        shape.opens = [this](int row, int column, const std::vector<kalkyl::sheetgrid::CellEdit>& earlier) {
+            const auto c = static_cast<std::size_t>(column - 1);
+            if (column < 1 || c >= clashList_.size())
+                return false;
+            const auto& d = cc::poleSheetRows();
+            if (!cc::opensWithSuspension(d[static_cast<std::size_t>(row)].item, storedPoleOf(clashList_[c].rowId)))
+                return false;
+            const int chainRow = cc::sheetRowOf(cc::SheetItem::Chain);
+            return std::any_of(earlier.begin(), earlier.end(), [&](const auto& e) {
+                return e.column == column && e.row == chainRow && cc::acceptSheetText(cc::SheetItem::Chain, e.text) ==
+                                                                      std::optional<std::string>(cc::kSheetSuspension);
+            });
         };
         shape.accept = [](int row, int, const std::string& field) {
             return cc::acceptSheetText(cc::poleSheetRows()[static_cast<std::size_t>(row)].item, field);
@@ -3765,6 +3811,7 @@ void MainWindow::smslSpannGridContextMenu(glaze::Widget*, glaze::ContextMenuArgs
 }
 
 // Visa spannet…: öppnar ClashSpanDialog för spannet på den aktuella raden när det har ett svar.
+// Projektnamnet ur Dokumentation följer med till rubrikraden i redovisningen.
 void MainWindow::smslVisaBtnClicked(glaze::Widget*, glaze::ClickArgs&)
 {
     const int row = smslSpannGrid.currentRow();
@@ -3775,7 +3822,9 @@ void MainWindow::smslVisaBtnClicked(glaze::Widget*, glaze::ClickArgs&)
     if (span.state != cc::SpanState::Ready || it == clashCache_.end() || !it->second.result)
         return;
     ClashSpanDialog dlg;
-    dlg.setSpan(span, it->second);
+    const std::size_t nameDef = defIndexForKey(std::string(kalkyl::projectdb::kProjectNameKey));
+    const std::string projectName = nameDef < byggPmValues_.size() ? byggPmValues_[nameDef][0] : std::string();
+    dlg.setSpan(span, it->second, projectName);
     dlg.run(*this);
 }
 

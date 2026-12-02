@@ -5,9 +5,9 @@
 Kalkyl räknar som arket Sammanslagning i `Sammanslagning.xlsm`, med makrona i `5420_Verktyg.xlam`. Arket och makrona har fel, S1–S16 nedan. Kalkyl har därför två lägen:
 
 - **Excel** räknar exakt som arket, också felen. Det är kontrollerat mot arkets mellanled (lastfall, isolatorutslag och linutsvängning) och mot slutavstånden i de körningar som användaren tagit fram i Excel. Kedjans längd och vikt per fas gäller också här.
-- **Ny** rättar S1–S12 och räknar dessutom kedjans vindlast (S13), det exakta minsta avståndet (S14), topplinans utslag med topplinans Av (S15) och varje fas med sitt eget Av (S16). Ny är förvalt.
+- **Ny** rättar S1–S12 och räknar dessutom kedjans vindlast (S13), det exakta minsta avståndet (S14), topplinans utslag med topplinans Av (S15) och kedjans riktning vid lyft (S16). Ny är förvalt.
 
-Läget Ny ger därför oftast något större utslag än Excel, eftersom kedjan får vind, och något mindre minsta avstånd, eftersom avståndet mäts exakt mellan linbågarna i stället för mellan 20 punkter per lina. Övriga skillnader är små och märks mest vid vinkelstolpar, triplex med hängkedja och stakningsmallar som inte är heltal.
+Läget Ny ger därför oftast något större utslag än Excel, eftersom kedjan får vind, och något mindre minsta avstånd, eftersom avståndet mäts exakt mellan linbågarna i stället för mellan 20 punkter per lina. När linan nästan lyfter kedjan kan skillnaden vara flera meter (S16). Övriga skillnader är små och märks mest vid vinkelstolpar, triplex med hängkedja och stakningsmallar som inte är heltal.
 
 ## S1. E-modulen i transponeringen
 
@@ -96,14 +96,14 @@ Läget Ny ger därför oftast något större utslag än Excel, eftersom kedjan f
 ## S15. Topplinans utslag
 
 - **Excel:** topplinans isolatorutslag räknas med Av Fas2.
-- **Ny:** topplinans utslag räknas med topplinans Av, länkad ur fliken Linhöjder eller skriven i stolpformuläret, eller med Av Fas2 när kryssrutan Av FAS2 är ikryssad. Saknas den används Av Fas2, och spannet visar det.
+- **Ny:** topplinans utslag räknas med topplinans Av, länkad ur fliken Linhöjder eller skriven i stolptabellen, eller med Av Fas2 när kryssrutan Av FAS2 är ikryssad. Saknas den används Av Fas2, och spannet visar det.
 - **Varför:** toppen hänger inte på samma viktspann som mittfasen.
 
-## S16. Av för FAS1 och FAS3
+## S16. Kedjans riktning vid lyft
 
-- **Excel:** FAS1 och FAS3 räknas båda med ytterfasernas Av, det största av Av Fas1 och Fas3, som Linhöjder visar det och som det förs över till arket.
-- **Ny:** varje fas räknas med sitt eget Av.
-- **Varför:** ytterfaserna kan ha olika viktspann i en vinkelstolpe.
+- **Excel:** kedjan vänds uppåt först när hela den lodräta kraften V är negativ, trots att utslaget räknas med V minus halva kedjans tyngd. Däremellan får kedjan fel riktning, mot vinden.
+- **Ny:** kedjan vänds uppåt när V minus halva kedjans tyngd är negativ.
+- **Varför:** kedjan ställer sig i den riktning där kraften från linan, vinden och halva kedjans tyngd drar. Felet gav både för stora och för små avstånd.
 
 ## Avsteg i båda lägena
 
@@ -121,7 +121,7 @@ Kalkyl gör detta annorlunda än arket i båda lägena.
 - **A10. Stakningslinjen:** alltid FAS2. Arket låter den skilja sig.
 - **A11. Vilka spann som räknas:** bara spann där båda stolparna är ifyllda. Arket räknar ett spann i taget när det matas in.
 - **A12. Topplinehållaren och samma utslag:** per stolpe. Arket har en topplinehållare och en kryssruta för båda stolparna i spannet.
-- **A13. Länkade värden:** linhöjderna och Av hämtas ur Linhöjder och Stolptabell efter och visas med en länksymbol. Ett eget värde i stolpformuläret gäller bara sammanslagningen. Arket har bara inmatade värden.
+- **A13. Länkade värden:** linhöjderna och Av hämtas ur Linhöjder och Stolptabell efter och visas med en länksymbol. Ett eget värde i fliken Sammanslagning gäller bara sammanslagningen. Arket har bara inmatade värden.
 
 ## Behållet som i arket
 
@@ -134,3 +134,15 @@ Följande räknar Kalkyl som arket i båda lägena. Det är inte prövat mot sta
 - **B5. Kraven** är 0,007 gånger Um och 0,006 gånger Um, och ett avstånd exakt lika med kravet är godkänt.
 - **B6. Ingen vinkelkorrektion:** linans vindlast räknas inte om med cos³ av halva brytvinkeln vid vinkelstolpar, som Linberäkningens isolatorutslag gör. Frågan går till sakkunnig.
 - **B7. Linbågen** är en parabel enligt mallmetoden, ingen kedjelinje.
+
+## Redovisningen i detaljfönstret
+
+Fliken Redovisning i Visa spannet… följer utskriften i arket (bladet Sammanslagning utskrift). Kalkyl gör detta annorlunda, i båda lägena.
+
+- **V1. Jämförelsen mot kravet:** Excel skriver alltid ">", också när avståndet är för litet, och skriver 6,0 som "6". Kalkyl skriver "<" när avståndet är för litet och alltid en decimal på minsta avståndet.
+- **V2. Mörkorange celler:** Excel färgar en cell när dess text innehåller minimum, så "16,0" färgas vid minimum 6,0. Kalkyl jämför hela talet med en decimal.
+- **V3. Spannlinjen:** Excel ritar strecket för fas–fas 18 punkter för långt åt höger på utskriften. Kalkyl ritar det rätt, och inom linjens ändar. Tooltipen har det verkliga läget.
+- **V4. Topplinehållaren** står per stolpe, som i stolptabellen (A12). Utskriften har en för båda stolparna.
+- **V5. Sidolisterna:** namnen på blocken (Lindata, Koordinater, Stolpe, Geometri och Stolpgeometri) står vågrätt i mörkgrå rubrikrader. Utskriften har lodrät text i smala kolumner.
+- **V6. Stakningslinjen** har samma koordinater som kedjeinfästningen FAS2 (A10).
+- **V7. Nytt på bladet:** spannlängden räknas ur koordinaterna, och höjdskillnaden, beräkningsläget, topplinehållarens längd och vikt, topplinans av och kryssrutan för samma utslag visas. Logga, sidfot och utskrift finns inte.

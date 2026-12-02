@@ -28,6 +28,7 @@ Används av Linberäkning och `libs/poleGrid` (Stolptabell före och efter).
   den markeras, målas och tar emot inget, och markeringen klampas förbi den (`clampPos` hoppar över flera passiva rader i följd).
   Skillnaden mot `skipRow` är kopieringen och Delete: kopieringen hoppar över en dold rad helt (en `skipRow` ger en tom rad), och Delete och Ctrl+X rör den aldrig.
   `planSheetPaste` avbryter aldrig på grund av `hiddenRow`: raden räknas med men tar emot inget.
+- **Låsta celler som låses upp av inklistringen** pekas ut med `SheetShape::opens` (Kedja = Häng i Sammanslagning). Den får ändringarna tidigare i blocket. Tom = inga.
 - **`SheetHost::pasteBlock(block, anchor)`** körs först i `pasteAtSelection`. Svarar värden true har den tagit hand om inklistringen (planeringen, ändringarna, markeringen och statusraden)
   och `SheetGrid` gör inget mer. Förvalet svarar false, och då planerar och klistrar `SheetGrid` in själv. Statustexterna och rutan "Klistra in" är `pasteStatus`, `nothingToPasteText` och `showPasteRejected`, som en sådan värd också använder. `libs/poleGrid` använder kroken för att skriva blocket i modellens rader, också de dolda.
   Linberäkningen använder varken `hiddenRow` eller `pasteBlock`.

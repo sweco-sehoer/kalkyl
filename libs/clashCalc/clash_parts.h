@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <optional>
+#include <vector>
 
 #include "clashCalc/clash_calc.h"
 
@@ -35,6 +36,31 @@ struct Arc {
     std::array<double, 3> bow{};
 };
 Arc wireArc(const SpanInput& in, Wire wire, int sub, Stage stage, int caseNo, Wind wind);
+
+// Antalet delledare: 1 för topplinorna, faskonfigurationens för faserna.
+int subCount(const SpanInput& in, Wire wire);
+// Finns linan i spannet, med samma regel som tabellens rader?
+bool wireExists(const SpanInput& in, Wire wire);
+// Har lastfallet vind (vindfaktorn M är inte 0) för linan?
+bool caseHasWind(const SpanInput& in, Wire wire, Stage stage, int caseNo);
+
+// Kedjan vid stolpe 0 eller 1 i N, E, Z: infästningen, kedjans ände och delledarnas fästen.
+// Spänn: änden är infästningen.
+struct ChainPoints {
+    std::array<double, 3> attachment{};
+    std::array<double, 3> end{};
+    std::array<std::array<double, 3>, 3> subs{};
+    int subCount = 1;
+};
+ChainPoints chainPoints(const SpanInput& in, int pole, Wire wire, Stage stage, int caseNo, Wind wind);
+
+// Linbågen i N, E, Z. Läget Excel: arkets 20 punkter. Läget Ny: samples punkter på bågen.
+std::vector<std::array<double, 3>> wireCurve(const SpanInput& in, Wire wire, int sub, Stage stage,
+                                             int caseNo, Wind wind, int samples = 64);
+
+// Strecket på spannlinjen: vågräta avståndet från stolpe 1:s FAS2 till closest.pointA, delat med
+// spannlängden (rad 1206-1237). Inte begränsat till 0-1.
+double spanFraction(const SpanInput& in, const Closest& closest);
 
 // Minsta avståndet mellan två bågar med gren och gräns (7.7): svaret ligger i [sant, sant + tolerans],
 // med parametrarna för de närmaste punkterna. Tomt svar när taket på rutor nås.

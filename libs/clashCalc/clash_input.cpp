@@ -572,8 +572,6 @@ std::vector<PlannedSpan> planSpans(const std::vector<poletable::PoleRow>& before
                     p.chainLengthM[f] = numberOf(sp.chainLengthM[f]).value_or(0);
                     p.chainWeightKg[f] = numberOf(sp.chainWeightKg[f]).value_or(0);
                 }
-                // Läget Excel: FAS1 och FAS3 får ytterfasernas Av som i Linhöjder, det största av de två.
-                if (mode == CalcMode::Excel) p.avM[0] = p.avM[2] = std::max(p.avM[0], p.avM[2]);
                 p.extraWeightKg = numberOf(sp.extraWeightKg).value_or(0);
                 p.topHolderLengthM = numberOf(sp.topHolderLengthM).value_or(0);
                 p.topHolderWeightKg = numberOf(sp.topHolderWeightKg).value_or(0);
@@ -602,6 +600,26 @@ std::vector<PlannedSpan> planSpans(const std::vector<poletable::PoleRow>& before
             input.pole1.top2.reset();
             input.pole2.top2.reset();
         }
+
+        // Det fönstret visar men beräkningen inte läser: linornas namn och σ₀, linhöjderna, stolptyp och Z mark.
+        const auto lineInfo = [&](const linecalc::LineInput& line, const ShownValue& height) {
+            LineInfo li;
+            if (line.conductor) li.name = line.conductor->name;
+            li.tensionMpa = line.tensionMpa.value_or(0);
+            li.height = height;
+            return li;
+        };
+        SpanInfo info;
+        info.phase = lineInfo(*lines.phase, hv.phaseHeight);
+        if (top1On) info.top1 = lineInfo(*lines.top1, hv.topHeight);
+        if (top2On) info.top2 = lineInfo(*lines.top2, hv.topHeight);
+        for (std::size_t k = 0; k < 2; ++k) {
+            const PoleSource& s = k == 0 ? s1 : s2;
+            info.poles[k].poleType = s.stored->poleType;
+            info.poles[k].groundZM = poletable::numberValue(*s.row, poletable::kHeight);
+            info.poles[k].breakAngleGon = s.breakAngle;
+        }
+        span.info = std::move(info);
 
         span.state = SpanState::Ready;
         span.signature = signatureOf(input);

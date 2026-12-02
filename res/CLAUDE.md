@@ -7,7 +7,7 @@ Bygget genererar ingenting här. Filerna nedan checkas in och kopieras eller lä
 | Fil | Innehåll | Checkas in |
 |---|---|---|
 | `linberakning_excel.md` | PM:et om linberäkningen och felen i Excel-arket (D1–D10, avsteg och skäl). Byggs in i `kalkyl.exe` av `src/CMakeLists.txt` och visas med i-knappen i formuläret Linberäkning. Får inte innehålla `)md"` eller `@` | ja |
-| `sammanslagning_excel.md` | PM:et om sammanslagningen och felen i Excel-arket (S1–S16, avsteg A1–A13 och det som behålls B1–B7). Byggs in i `kalkyl.exe` av `src/CMakeLists.txt` och visas med i-knappen i fliken Sammanslagning vid läget Ny. Får inte innehålla `)md"` eller `@` | ja |
+| `sammanslagning_excel.md` | PM:et om sammanslagningen och felen i Excel-arket (S1–S16, avsteg A1–A13, det som behålls B1–B7 och redovisningen i detaljfönstret V1–V7). Byggs in i `kalkyl.exe` av `src/CMakeLists.txt` och visas med i-knappen i fliken Sammanslagning vid läget Ny. Får inte innehålla `)md"` eller `@` | ja |
 | `rita_ikon.ps1` | Ikonens källa. Ritar stolparna med System.Drawing (GDI+) och skriver `ikon-256.png` och `ikon-32.png`. 32 px utelämnar fackverket och tonar linorna | ja |
 | `assets.txt` | Manifest för `glazeassets pack`: listorna `app` (256 px) och `app32` (32 px), nyckeln `kalkyl` | ja |
 | `assets.bin` | Bilderna som fönstret och `appIcon` läser. Kopieras till `kalkyl.exe`:s katalog | ja |

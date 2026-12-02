@@ -64,7 +64,7 @@ int avPhase(SheetItem item)
 }
 
 // Raden finns bara för hängstolpar: Spänn släcker den.
-bool suspensionOnly(SheetItem item)
+bool hangingItem(SheetItem item)
 {
     switch (item) {
     case SheetItem::ChainLength1: case SheetItem::ChainLength2: case SheetItem::ChainLength3:
@@ -144,8 +144,15 @@ int sheetRowOf(SheetItem item)
     return -1;
 }
 
+// Raden släcks av Spänn. Topplinans Av är också låst när kryssrutan Av FAS2 är ikryssad, och då
+// öppnar Häng den inte.
+bool opensWithSuspension(SheetItem item, const StoredPole& pole)
+{
+    return hangingItem(item) && !(item == SheetItem::TopAv && pole.topAvFromFas2);
+}
+
 // Cellens text, läge och tooltip för stolpen.
-SheetCellView sheetCell(SheetItem item, const StoredPole& pole, const SheetPoleInfo& info, CalcMode mode)
+SheetCellView sheetCell(SheetItem item, const StoredPole& pole, const SheetPoleInfo& info)
 {
     SheetCellView v;
     const bool tension = pole.chain == Chain::Tension;
@@ -193,8 +200,6 @@ SheetCellView sheetCell(SheetItem item, const StoredPole& pole, const SheetPoleI
         v.linked = value.source == ValueSource::Linked;
         v.dim = value.source == ValueSource::Missing;
         v.toolTip = linkTip(value, "Stolptabell efter (Av Fas" + std::to_string(f + 1) + ")", "");
-        if (f != 1 && mode == CalcMode::Excel)
-            v.toolTip += " Läget Excel räknar FAS1 och FAS3 med det största av deras Av, som ytterfaserna i Linhöjder.";
         break;
     }
     case SheetItem::TopAv: {
@@ -224,7 +229,7 @@ SheetCellView sheetCell(SheetItem item, const StoredPole& pole, const SheetPoleI
     }
     }
 
-    if (tension && suspensionOnly(item)) {
+    if (tension && hangingItem(item)) {
         v.enabled = false;
         v.linked = false;
         v.toolTip = kTensionTip;

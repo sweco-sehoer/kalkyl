@@ -10,11 +10,11 @@ Det beror på `lineCalc`, `lineHeight` och `poleTable` (PUBLIC, eftersom headrar
 | Fil | Innehåll |
 |---|---|
 | `CMakeLists.txt` | Biblioteket `kalkyl_clashcalc` (testerna `clashcalc`, `clashcalc_sample`, `clashcalc_facit` och `clash_input` ligger i `tests/`) |
-| `clash_calc.h` | Typerna (`SpanInput`, `PoleInput`, `LineLoads`, `Settings`, `SpanResult`, `Closest`, `PairRow`, `Issue`) och `calculateSpan`, kraven, `caseName` och `wireName` |
+| `clash_calc.h` | Typerna (`SpanInput`, `PoleInput`, `LineLoads`, `Settings`, `SpanResult`, `Closest` med lastfallens nummer `loadCaseA` och `loadCaseB` och delledarna `subA` och `subB`, `PairRow`, `Issue`) och `calculateSpan`, kraven, `caseName` och `wireName` |
 | `clash_calc.cpp` | Beräkningen: `ClashRules`, bäringen (`bisectorBearings`), isolatorutslaget, linornas ändpunkter, punkter och bågar, lovart och lä, Case 1 och 2, avståndsparen och domen |
-| `clash_parts.h` | Delarna som testerna når: `bisectorBearings`, `chainSwing`, `conductorSwingGon`, `wirePoints`, `wireArc`, `arcDistance` och `segmentDistance` |
+| `clash_parts.h` | Delarna som testerna och 3D-vyn når: `bisectorBearings`, `chainSwing`, `conductorSwingGon`, `wirePoints`, `wireArc`, `arcDistance` och `segmentDistance`, och frågorna och punkterna för redovisningen och 3D: `subCount`, `wireExists`, `caseHasWind`, `chainPoints` (kedjans infästning, ände och delledarnas fästen), `wireCurve` (linbågen i N, E, Z: arkets 20 punkter i läget Excel, `samples` punkter i läget Ny) och `spanFraction` (strecket på spannlinjen) |
 | `clash_distance.cpp` | `arcDistance` (gren och gräns på två parabelbågar) och `segmentDistance` (sträcka mot sträcka i 3D) |
-| `clash_input.h`, `clash_input.cpp` | Per stolpe-indatat som det sparas (`StoredPole`, `StoredSettings`, `Field`, `acceptValue`), de egna linhöjderna per spann (`StoredSpan`, `isEmptySpan`, `keptSpans`), de länkade värdena (`ValueSource`, `ShownValue`, `poleValues`, `spanValues`), `isEmptyPole`, stolpens status (`poleStatus` enligt planen 9.4.1, `statusText` med texterna i 9.8.1), `keptPoles`, listan (`poleList` via `poleview::filterMarks` och `changedArea`), spannen (`DocLines`, `PlannedSpan` med `reasons`, `notes` och `shortNotes`, `planSpans` med orsakerna i 9.8.2 och 9.8.3 och anmärkningarna i 9.8.4) och signaturen (`signatureOf`, `std::to_chars`) |
+| `clash_input.h`, `clash_input.cpp` | Per stolpe-indatat som det sparas (`StoredPole`, `StoredSettings`, `Field`, `acceptValue`), de egna linhöjderna per spann (`StoredSpan`, `isEmptySpan`, `keptSpans`), de länkade värdena (`ValueSource`, `ShownValue`, `poleValues`, `spanValues`), `isEmptyPole`, stolpens status (`poleStatus` enligt planen 9.4.1, `statusText` med texterna i 9.8.1), `keptPoles`, listan (`poleList` via `poleview::filterMarks` och `changedArea`), spannen (`DocLines`, `SpanInfo` med `LineInfo` och `PoleInfo`: linornas namn, σ₀ och linhöjd, stolptyp och Koordinat Z mark som fönstret visar men beräkningen inte läser och signaturen inte tar med, `PlannedSpan` med `reasons`, `notes`, `shortNotes` och `info`, `planSpans` med orsakerna i 9.8.2 och 9.8.3 och anmärkningarna i 9.8.4) och signaturen (`signatureOf`, `std::to_chars`) |
 | `clash_sheet.h`, `clash_sheet.cpp` | Stolptabellens modell i fliken Sammanslagning (en spalt per stolpe): raderna (`SheetItem`, `SheetKind`, `SheetRowDef`, `poleSheetRows`, `sheetRowOf`), cellen (`SheetPoleInfo`, `SheetCellView`, `sheetCell` med text, lås vid Spänn, länk, dämpad och tooltip), kontrollen av inmatad text (`acceptSheetText`), skrivningen i posten (`applySheetValue`, `ownValue` som länkar igen vid tom text eller samma tal) och kopians text (`sheetCopyText`) |
 | `svk_geometry.h`, `svk_geometry.cpp` | SvK:s 24 stolptyper (`svkGeometries`) ur VBA:n rad 2611–2888, i rullistans ordning |
 
@@ -26,7 +26,10 @@ Det beror på `lineCalc`, `lineHeight` och `poleTable` (PUBLIC, eftersom headrar
   - **Topplinans Av:** kryssrutan (`topAvFromFas2`) ger Av FAS2, annars eget (`topAvM`), annars Linhöjder (`StoredHeights::topAv`), annars förvalet Av FAS2 med en anmärkning. Gäller bara i läget Ny (S15).
   - **Linhöjderna per spann:** eget (`StoredSpan`), annars Linhöjder (mittfasen för faslinan, topplinan för topplinorna), annars 25,0 m med en anmärkning.
   - Egna värden och kryssrutan gör posten icke-tom (`isEmptyPole`) men stolpen tom i listan (`poleStatus`). `keptSpans` behåller spann som är grannrader i efter (`lineheight::afterSpans`).
-- **Av för ytterfaserna i läget Excel** (S16): `planSpans` ger FAS1 och FAS3 det största av deras Av, som ytterfaserna i Linhöjder. Läget Ny räknar varje fas med sitt.
+- **Lyft (S16):** `swingCore` vänder kedjan uppåt när V − Gk·g/2 < 0 i läget Ny, och när V < 0 i läget Excel som arket.
+- **Lovart i läget Excel:** rollen kan växla mitt i slingan. `runExcel` hoppar då ur slingorna som arket (`line_5`–`line_8`), och den sista rollen väljer FALL-kolumnen och Case 2.
+- **Inklistring som byter kedjan:** `opensWithSuspension` säger vilka celler som Häng låser upp.
+- **Av per fas i båda lägena:** `planSpans` ger varje fas sitt eget Av, som arkets "per fas".
 
 - **Koordinatsystemet** (planen 3.3):
   - FAS2 är origo och har ingen egen X/Z. N och E är FAS2:s läge, och Z är Koordinat Z FAS2 (kedjeinfästningen).
@@ -37,7 +40,7 @@ Det beror på `lineCalc`, `lineHeight` och `poleTable` (PUBLIC, eftersom headrar
   - **Excel** porterar VBA:n formel för formel (`calcLindata`, `Smsl_Avstand`, `redovisaIsolatorutslag`, `redovisaLinutslag`
     och `calcBaring` i `ref/vba/5420_Verktyg/Linber_Smsl_20160421.bas`) och stämmer med provets ark 6 och 7 och tabellen i ark 2.
   - **Ny** rättar felen och räknar exakt.
-  - **`ClashRules`** i `clash_calc.cpp` är enda stället för Excels grenar, med avvikelsens nummer (E1, E2, E4, E5, E8–E13, S14, S15) i en
+  - **`ClashRules`** i `clash_calc.cpp` är enda stället för Excels grenar, med avvikelsens nummer (E1, E2, E4, E5, E8–E13, S14–S16) i en
     kommentar. Att ta bort Excel är att ta bort `CalcMode::Excel`, `ClashRules` och grenarna som läser fälten.
     Läget Excel använder arkets π (`Settings::pi`, 3,1416) och 3,1415 på de ställen VBA:n hårdkodar det (E5).
   - Stakningsmallen avrundas till jämnt heltal (E2), fasens utslag avrundas till två decimaler gon före användning (E4) och

@@ -620,6 +620,7 @@ Stolpe 1 är den övre raden i Stolptabell efter och Stolpe 2 den undre.
 | S13 | Kedjans vindlast är 0 | Vindlasten enligt 7.6 | E1 |
 | S14 | Minsta avståndet mellan 20 × 20 punkter | Exakt minsta avstånd mellan linbågarna inom 1·10⁻⁶ m (7.7) | Z3 |
 | S15 | Topplinans utslag med FAS2:s av | Topplinans Av ur Linhöjder, annars Av Fas2 med anmärkning | Beslut 8 |
+| S16 | Kedjan vänds uppåt när V < 0 | När V − Gk·g/2 < 0 | Granskningen 2026-12-02 |
 
 ### 7.4 Behållet som i arket (båda lägena)
 
@@ -639,7 +640,7 @@ Stolpe 1 är den övre raden i Stolptabell efter och Stolpe 2 den undre.
 - Rubrikerna:
   - "# PM: Sammanslagningen och fel i Excel-arket";
   - "## Sammanfattning": de två lägena; att läget Excel stämmer med arket; att läget Ny rättar S1–S12 och dessutom räknar kedjans vindlast, det exakta minsta avståndet och topplinans Av; och att Ny därför oftast ger något större utslag (kedjans vind) och något mindre minsta avstånd (exakt mätning) än Excel;
-  - "## S1. …" till "## S15. …" ur 7.3, där S13 sammanfattar modellen i 7.6 och S14 metoden och toleransen i 7.7;
+  - "## S1. …" till "## S16. …" ur 7.3, där S13 sammanfattar modellen i 7.6 och S14 metoden och toleransen i 7.7;
   - "## Avsteg i båda lägena" med A1–A11;
   - "## Behållet som i arket" med B1–B7.
 - PM:et visas med i-knappen vid Ny i fliken. `LineCalcInfoDialog` får visa en annan text (11.4).
@@ -660,7 +661,7 @@ Stolpe 1 är den övre raden i Stolptabell efter och Stolpe 2 den undre.
 - **Utslaget:**
   - H = TECKEN·QWc·ah·n + 2·n·F·sin(β/2) + W
   - V = (I + qe)·av_lf·n + Gk·g + Gt·g (som arket)
-  - tan φ = (H − W/2) / (V − Gk·g/2). Vid V < 0 läggs π till, som arket.
+  - tan φ = (H − W/2) / (V − Gk·g/2). När V − Gk·g/2 < 0 läggs π till (S16, granskningen 2026-12-02). Läget Excel prövar V < 0, som arket.
   - Kraften verkar i kedjans mitt, så hävarmen är Lk/2. Det är VBA:ns formel med qvind satt.
 - **Undantag:**
   - "Hängkedja antas ha samma utslag som linan" (β = 0 och kryssrutan): φ = atan(TECKEN·QWc/(I + qe)) som arket, utan kedjans vind.
@@ -1658,7 +1659,7 @@ clashcalc::DocLines clashLines(const DocLineSources& docs);
   - **Samma utslag:** kryssrutan och β = 0 ger φ = atan(TECKEN·QWc/(I + qe)). Med β ≠ 0 används kedjans krafter.
   - **Kedjan per fas:** olika längd på FAS1 och FAS3 ger olika utslag. Lika längder ger samma svar som en kedja för alla.
   - **Topplinans Av:** i läget Ny ändrar `topAvM` toppens utslag, i läget Excel inte.
-  - **Avstegen:** ett test per avsteg S1–S15, som D-testerna i `linecalc` (testet visar Excels värde och Nys värde).
+  - **Avstegen:** ett test per avsteg S1–S16, som D-testerna i `linecalc` (testet visar Excels värde och Nys värde).
 - **Topplinorna:** utan topplina blir `phaseTop` tom och raderna 7–12 och 18 saknas. Med bara TOPP1 finns FAS–TOPP1 men inte TOPP1–TOPP2.
 - **`clashcalc_sample` (egen ctest, etiketten `preliminar`, grindar inte):**
   - provets slutavstånd, läget Excel, med AE27/AE38 som indata;
@@ -2068,7 +2069,7 @@ Fyra Sonnet-agenter (high) arbetar samtidigt. Varje fil har exakt en ägare. Pak
   - Värdena är länkade, med en länksymbol: linhöjderna ur Linhöjder (fas = "Linhöjd faslina för beräkning av sammanslagning", alltså mittfasen; topp = topplinan), Av ur Stolptabell efter och topplinans Av ur Linhöjder. Saknas linhöjden gäller 25,0 m och saknas topplinans Av gäller Av FAS2, som förut.
   - Ett eget värde visas utan länksymbol och gäller bara sammanslagningen (användarens beslut). Tömt fält länkar igen. Sammanslagningen skriver aldrig i Linhöjder.
   - Kryssrutan Av FAS2 vid topplinans Av ger stolpens Av FAS2.
-  - Läget Excel räknar FAS1 och FAS3 med ytterfasernas Av (det största av Av Fas1 och Fas3, som i Linhöjder), läget Ny varje fas med sitt (användarens beslut, PM:et S16 och A13).
+  - Båda lägena räknar varje fas med sitt eget Av, som arkets "per fas" (användarens beslut 2026-12-02, kontrollerat mot makrot `Linber_Smsl_20160421`, PM:et A2 och A13).
   - Steg 12 ger `clash_pole` de egna Av och kryssrutan och lägger till `clash_span` med de egna linhöjderna per spann.
 - **Tabeller i stället för formulär (beslut 2026-12-01, förslag B).** Stolplistan, stolpformuläret och gruppen Linhöjder och Av ersätts av två tabeller med Excel-markering (`sheetGrid`):
   - **Stolptabellen** har en spalt per stolpe i listan (de förändrade ±2) och en rad per fält, som arket med Stolpe 379 och 380 bredvid varandra:
@@ -2078,6 +2079,11 @@ Fyra Sonnet-agenter (high) arbetar samtidigt. Varje fil har exakt en ägare. Pak
     Samma för alla faser försvinner; kopiera och klistra in ersätter den. Ritningen visar stolpen i den aktuella spalten.
   - **Spanntabellen** har en rad per spann: Spann, Linhöjd fas och Linhöjd topp (redigerbara, ⟳ när länkade), Längd, Fas–fas, Krav, Fas–topp, Krav, Resultat och Anmärkning.
   - Beräkningen, databasen och de länkade värdena ändras inte.
+- **Granskningen 2026-12-02.** Rättat:
+  - Läget Ny vänder kedjan uppåt när V − Gk·g/2 < 0 (S16).
+  - Läget Excel återger arkets hopp ur slingorna när lovartslinan växlar (`line_5`–`line_8`), och den sista rollen väljer FALL-kolumnen och Case 2.
+  - Redovisningen visar spännstolpens egen brytvinkel (`SpanInfo::PoleInfo::breakAngleGon`).
+  - Hela spalten från en hängstolpe går att klistra in i en spännstolpe (`SheetShape::opens`).
 - **Utskrifterna 379–380.** Läget Excel ger samma värden som användarens två utskrifter ur Excel (topplina 124 mm² OPGW och 142 mm² FeAl DOTTEREL) i alla celler, med kedjans längd 4,195 och 4,085 m (utskriften visar två decimaler). De kan bli facit F1 och F2.
 
 ---

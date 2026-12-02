@@ -15,7 +15,7 @@
 
 ## Arbete
 
-- 🔨 **Sammanslagning:** integrerad, 27/27 tester, väntar på handtest (planen 15) och därefter granskning.
+- ⏸️ **Sammanslagning:** handtestad och granskad, felen rättade.
   Facit F1–F6 från Excel (planen 12.6) i `ref/facit/sammanslagning/` behövs innan läget Excel är klart.
   [Plan](doc/plans/2026-11-30_Sammanslagning.md)
 - 🔍 **Installation (NSIS):** implementerad och verifierad (8.1–8.10), granskning och användartest återstår.

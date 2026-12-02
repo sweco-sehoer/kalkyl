@@ -493,9 +493,93 @@ void testPlanSpansReady()
     CHECK(s8.plan().at(kSpan).input->settings.bundleHorizontalM == 0);
 }
 
+// SpanInfo (9.3): linornas namn och σ₀, linhöjden med sin källa, stolptyp och Koordinat Z mark finns i ett
+// spann som kan räknas, och saknas annars. Namn, stolptyp och Z mark ändrar inte signaturen.
+void testSpanInfo()
+{
+    Scene scene;
+    scene.poles[0].poleType = "SV2J";
+    scene.poles[1].poleType = "B1";
+    scene.after[4].height = "152.5";
+    const std::vector<PlannedSpan> spans = scene.plan();
+    const PlannedSpan& span = spans.at(kSpan);
+    CHECK(span.info.has_value());
+    if (!span.info)
+        return;
+    const SpanInfo& info = *span.info;
+    CHECK(info.phase.name == "Dotterel" && near(info.phase.tensionMpa, 50));
+    CHECK(info.top1 && info.top1->name == "Dotterel" && near(info.top1->tensionMpa, 90));
+    CHECK(info.top2 && info.top2->name == "Dotterel" && near(info.top2->tensionMpa, 90));
+    CHECK(info.phase.height.text == "25.0" && info.phase.height.source == ValueSource::Default);
+    CHECK(info.top1 && info.top1->height.text == "25.0" && info.top1->height.source == ValueSource::Default);
+    CHECK(info.poles[0].poleType == "SV2J" && info.poles[1].poleType == "B1");
+    CHECK(info.poles[0].groundZM && near(*info.poles[0].groundZM, 140));
+    CHECK(info.poles[1].groundZM && near(*info.poles[1].groundZM, 152.5));
+    CHECK(info.poles[0].breakAngleGon && near(*info.poles[0].breakAngleGon, span.input->pole1.breakAngleGon));
+
+    // Signaturen är lika med och utan namn, stolptyp och Z mark.
+    Scene plain;
+    plain.after[3].height.clear();
+    const PlannedSpan plainSpan = plain.plan().at(kSpan);
+    CHECK(plainSpan.info && !plainSpan.info->poles[0].groundZM && plainSpan.info->poles[0].poleType.empty());
+    CHECK(plainSpan.signature == span.signature);
+    Scene renamed;
+    renamed.lines.phase->conductor->name = "Annat namn";
+    renamed.lines.top1->conductor->name = "Topp ett";
+    CHECK(renamed.plan().at(kSpan).signature == span.signature);
+    CHECK(renamed.plan().at(kSpan).info->phase.name == "Annat namn");
+    CHECK(renamed.plan().at(kSpan).info->top1->name == "Topp ett");
+
+    // Linhöjden: Linhöjder ger Linked, eget ger Manual, och toppen följer sin egen höjd.
+    Scene linked;
+    linked.heights.spans[kalkyl::lineheight::spanKey(4, 5)] = SpanHeights{"20", "26.5", "28"};
+    const PlannedSpan l = linked.plan().at(kSpan);
+    CHECK(l.info && l.info->phase.height.text == "26.5" && l.info->phase.height.source == ValueSource::Linked);
+    CHECK(l.info && l.info->top1 && l.info->top1->height.text == "28" && l.info->top1->height.source == ValueSource::Linked);
+    CHECK(l.info && l.info->top2 && l.info->top2->height.text == "28");
+    StoredSpan own;
+    own.key = kalkyl::lineheight::spanKey(4, 5);
+    own.phaseHeightM = "22.5";
+    linked.spans.push_back(own);
+    const PlannedSpan m = linked.plan().at(kSpan);
+    CHECK(m.info && m.info->phase.height.text == "22.5" && m.info->phase.height.source == ValueSource::Manual);
+    CHECK(m.info && m.info->top1 && m.info->top1->height.source == ValueSource::Linked);
+
+    // Topplina höger som en annan lina ger sitt eget namn och sin egen σ₀.
+    Scene other;
+    other.lines.top2 = lineInput(70);
+    other.lines.top2->conductor->name = "Curlew";
+    const PlannedSpan o = other.plan().at(kSpan);
+    CHECK(o.info && o.info->top1 && o.info->top2 && o.info->top1->name == "Dotterel" && o.info->top2->name == "Curlew");
+    CHECK(o.info && o.info->top2 && near(o.info->top2->tensionMpa, 70));
+
+    // Utan topp på stolparna, eller bara TOPP1, finns bara de topplinor som räknas.
+    Scene none;
+    for (StoredPole& p : none.poles) {
+        p.top1X = p.top1Z = p.top2X = p.top2Z = "";
+        p.topHolderLengthM.clear();
+    }
+    const PlannedSpan n = none.plan().at(kSpan);
+    CHECK(n.info && !n.info->top1 && !n.info->top2);
+    Scene one;
+    for (StoredPole& p : one.poles)
+        p.top2X = p.top2Z = "";
+    const PlannedSpan t = one.plan().at(kSpan);
+    CHECK(t.info && t.info->top1 && !t.info->top2);
+
+    // Utan indata (inte med eller kan inte räknas) finns ingen info.
+    for (const PlannedSpan& s : spans)
+        if (s.state != SpanState::Ready)
+            CHECK(!s.info.has_value());
+    Scene blocked;
+    blocked.settings.voltageKv.clear();
+    const PlannedSpan b = blocked.plan().at(kSpan);
+    CHECK(b.state == SpanState::Blocked && !b.info.has_value() && !b.input.has_value());
+}
+
 // De länkade värdena: Av per fas ur Stolptabell efter eller eget, topplinans Av i ordningen
 // kryssrutan, eget, Linhöjder och förvalet Av FAS2, linhöjderna eget, Linhöjder och 25,0 m, och hur
-// planSpans använder dem (läget Excel med ytterfasernas Av för FAS1 och FAS3, läget Ny per fas).
+// planSpans använder dem (varje fas med sitt eget Av i båda lägena).
 void testLinkedValues()
 {
     const std::vector<PoleRow> after = afterRows();
@@ -589,17 +673,17 @@ void testLinkedValues()
     CHECK(r.input && r.input->pole1.topAvM == 310 && r.input->pole2.topAvM == 300);
     CHECK(r.notes.empty());
 
-    // Läget Excel: FAS1 och FAS3 får det största av deras Av, FAS2 sitt eget.
+    // Läget Excel: varje fas har sitt eget Av, som arkets "per fas".
     s.settings.mode = CalcMode::Excel;
     r = s.plan().at(kSpan);
     CHECK(r.input.has_value());
     if (r.input) {
-        CHECK(r.input->pole1.avM == (std::array<double, 3>{320, 310, 320}));
+        CHECK(r.input->pole1.avM == (std::array<double, 3>{305, 310, 320}));
         CHECK(r.input->pole2.avM == (std::array<double, 3>{300, 300, 300}));
     }
     s.poles[0].avM[2] = "100";
     r = s.plan().at(kSpan);
-    CHECK(r.input && r.input->pole1.avM == (std::array<double, 3>{305, 310, 305}));
+    CHECK(r.input && r.input->pole1.avM == (std::array<double, 3>{305, 310, 100}));
 }
 
 // Stolptabellens modell (clash_sheet): raderna, cellernas text, länk och lås, kontrollen av inmatad
@@ -624,7 +708,7 @@ void testSheet()
     info.values = poleValues(after[3], &pole, StoredHeights{});
     info.ahM = 350;
     info.breakAngleGon = -9.8;
-    const auto cell = [&](SheetItem item, CalcMode mode = CalcMode::New) { return sheetCell(item, pole, info, mode); };
+    const auto cell = [&](SheetItem item) { return sheetCell(item, pole, info); };
     CHECK(cell(SheetItem::Status).text == "Ifylld" && !cell(SheetItem::Status).enabled);
     CHECK(cell(SheetItem::Chain).text == "Häng");
     CHECK(cell(SheetItem::Phase1X).text == "-9" && cell(SheetItem::Top1Z).text == "3,81");
@@ -633,16 +717,14 @@ void testSheet()
     CHECK(cell(SheetItem::Av2).text == "310" && cell(SheetItem::Av2).linked && !cell(SheetItem::Av2).dim);
     CHECK(cell(SheetItem::TopAv).text == "310" && !cell(SheetItem::TopAv).linked && cell(SheetItem::TopAv).dim);
     CHECK(cell(SheetItem::Ah).text == "350" && cell(SheetItem::BreakAngle).text == "-9,80");
-    CHECK(cell(SheetItem::Av1, CalcMode::Excel).toolTip.find("största") != std::string::npos);
-    CHECK(cell(SheetItem::Av2, CalcMode::Excel).toolTip.find("största") == std::string::npos);
     CHECK(cell(SheetItem::GeometryHeading).text.empty() && !cell(SheetItem::GeometryHeading).enabled);
 
     // Saknade fält räknas i statusen, och tooltipen har hela texten.
     StoredPole incomplete = filledPole(4);
     incomplete.chainWeightKg = {"", "", ""};
     info.status = poleStatus(incomplete);
-    CHECK(sheetCell(SheetItem::Status, incomplete, info, CalcMode::New).text == "Saknar 3 fält");
-    CHECK(sheetCell(SheetItem::Status, incomplete, info, CalcMode::New).toolTip ==
+    CHECK(sheetCell(SheetItem::Status, incomplete, info).text == "Saknar 3 fält");
+    CHECK(sheetCell(SheetItem::Status, incomplete, info).toolTip ==
           "Saknar kedjans vikt FAS1, kedjans vikt FAS2 och kedjans vikt FAS3.");
 
     // Kryssrutan Av FAS2 låser topplinans Av och visar Av FAS2 länkat.
@@ -658,6 +740,10 @@ void testSheet()
                            SheetItem::SameSwing, SheetItem::Av1, SheetItem::TopAv, SheetItem::TopAvFas2})
         CHECK(!cell(item).enabled && !cell(item).linked);
     CHECK(cell(SheetItem::Phase3X).enabled && cell(SheetItem::PoleType).enabled);
+    // Häng låser upp dem igen, men inte topplinans Av när kryssrutan Av FAS2 är ikryssad.
+    CHECK(opensWithSuspension(SheetItem::ChainLength1, pole) && opensWithSuspension(SheetItem::Av1, pole));
+    CHECK(!opensWithSuspension(SheetItem::TopAv, pole) && !opensWithSuspension(SheetItem::Ah, pole));
+    CHECK(opensWithSuspension(SheetItem::TopAv, StoredPole{}));
 
     // Inmatad text för varje slag.
     CHECK(acceptSheetText(SheetItem::Phase1X, "-13,70") == std::optional<std::string>("-13.70"));
@@ -1006,6 +1092,7 @@ int main()
     testPoleList();
     testPlanSpansIncluded();
     testPlanSpansReady();
+    testSpanInfo();
     testLinkedValues();
     testSheet();
     testPlanSpansTension();

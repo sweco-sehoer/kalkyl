@@ -64,3 +64,17 @@ set_tests_properties(lineheightsheet PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 kalkyl_add_test(clashgeometryview clashgeometryview_test.cpp kalkyl_clashgeometryview)
 target_compile_definitions(kalkyl_clashgeometryview_test PRIVATE KALKYL_PROV_DIR="${CMAKE_BINARY_DIR}/prov")
 set_tests_properties(clashgeometryview PROPERTIES TIMEOUT 30)
+
+# Redovisningen i detaljfönstret: cellerna som rena funktioner (clash_report) och bladet i ett dolt fönster
+# (redovisning_indata.png, redovisning_resultat.png och geometri_blad.png i <build>/prov, 77 utan skärm).
+kalkyl_add_test(clash_report clash_report_test.cpp kalkyl_clashreportsheet kalkyl_clashcalc)
+kalkyl_add_test(clashreportsheet clashreportsheet_test.cpp kalkyl_clashreportsheet kalkyl_clashgeometryview kalkyl_clashcalc)
+target_compile_definitions(kalkyl_clashreportsheet_test PRIVATE KALKYL_PROV_DIR="${CMAKE_BINARY_DIR}/prov")
+set_tests_properties(clashreportsheet PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+
+# Spannet i 3D: scenen som rena funktioner (clash_scene) och widgeten i ett dolt fönster
+# (scen_alla.png och scen_langs.png i <build>/prov, 77 utan skärm).
+kalkyl_add_test(clash_scene clash_scene_test.cpp kalkyl_clashsceneview kalkyl_clashcalc)
+kalkyl_add_test(clashsceneview clashsceneview_test.cpp kalkyl_clashsceneview kalkyl_clashcalc)
+target_compile_definitions(kalkyl_clashsceneview_test PRIVATE KALKYL_PROV_DIR="${CMAKE_BINARY_DIR}/prov")
+set_tests_properties(clashsceneview PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)

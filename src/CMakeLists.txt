@@ -34,6 +34,8 @@ target_link_libraries(kalkyl PRIVATE
     kalkyl_polegrid
     kalkyl_lineheightsheet
     kalkyl_clashgeometryview
+    kalkyl_clashreportsheet
+    kalkyl_clashsceneview
     kalkyl_poletable
     kalkyl_xlsx
     kalkyl_poleimport

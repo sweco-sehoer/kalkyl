@@ -101,8 +101,8 @@ struct SpanInput {
 double requiredPhasePhaseM(double voltageKv);
 double requiredPhaseTopM(double voltageKv);
 
-// Ett minsta avstånd: värdet, linorna, lastfallens namn för a och b, fallet, vinden, stadierna och
-// punkterna (N, E, Z).
+// Ett minsta avstånd: värdet, linorna, lastfallens namn och nummer för a och b, delledarna, fallet,
+// vinden, stadierna och punkterna (N, E, Z). caseA är caseName(loadCaseA), likadant för b.
 struct Closest {
     double distanceM = 0;
     Wire a = Wire::Phase1;
@@ -115,6 +115,10 @@ struct Closest {
     Stage stageB = Stage::Ei;
     std::array<double, 3> pointA{};
     std::array<double, 3> pointB{};
+    int loadCaseA = 1;   // lastfall nr 1-23 för linan a (caseA == caseName(loadCaseA))
+    int loadCaseB = 1;   // lastfall nr 1-23 för linan b
+    int subA = 0;        // delledaren på a (0-2)
+    int subB = 0;        // delledaren på b
 };
 
 // En cell i resultattabellen: Case 1 och, när det räknades, Case 2.

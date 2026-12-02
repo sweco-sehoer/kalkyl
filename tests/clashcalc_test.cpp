@@ -16,6 +16,7 @@
 #include "clashCalc/clash_calc.h"
 #include "clashCalc/clash_parts.h"
 #include "clashcalc_facit.h"
+#include "clashcalc_sample.h"
 #include "clashcalc_sheet_facit.h"
 
 using namespace kalkyl::clashcalc;
@@ -40,100 +41,8 @@ void checkNear(double got, double want, double tol, const std::string& what) {
     }
 }
 
-// Lastfallens vindlastfaktor M (planen 3.4).
-constexpr double kWindFactor[kCaseCount] = {0,   0,   0.2, 0.4, 0.6, 0.8, 1,   1,   1,   1,    1,   1,
-                                            0,   0.14, 0.28, 0.42, 0.56, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7};
-
-CaseLoad toCaseLoad(const clash_facit::FacitRow& r, int caseNo) {
-    CaseLoad c;
-    c.iceNPerM = r.ice;
-    c.windNPerM = r.wind;
-    c.windFactor = kWindFactor[caseNo - 1];
-    c.sagM = r.sag;
-    c.forceN = r.force;
-    c.mall = r.mall;
-    return c;
-}
-
-// Linans lastfallstabell ur ark 1-facit (Dotterel eller CURLEW).
-LineLoads dotterelLoads() {
-    LineLoads l;
-    l.selfWeightNPerM = clash_facit::kDotterel.weightNPerM;
-    l.normalSpanM = clash_facit::kDotterelSpanM;
-    l.stakingMall = clash_facit::kDotterelStakingMall;
-    l.windPressureNPerM2 = 250;
-    for (int i = 0; i < kCaseCount; ++i) {
-        l.ei[static_cast<std::size_t>(i)] = toCaseLoad(clash_facit::kDotterelEi[i], i + 1);
-        l.ep[static_cast<std::size_t>(i)] = toCaseLoad(clash_facit::kDotterelEp[i], i + 1);
-    }
-    return l;
-}
-LineLoads curlewLoads() {
-    LineLoads l;
-    l.selfWeightNPerM = clash_facit::kCurlew.weightNPerM;
-    l.normalSpanM = clash_facit::kCurlewSpanM;
-    l.stakingMall = clash_facit::kCurlewStakingMall;
-    l.windPressureNPerM2 = 250;
-    for (int i = 0; i < kCaseCount; ++i) {
-        l.ei[static_cast<std::size_t>(i)] = toCaseLoad(clash_facit::kCurlewEi[i], i + 1);
-        l.ep[static_cast<std::size_t>(i)] = toCaseLoad(clash_facit::kCurlewEp[i], i + 1);
-    }
-    return l;
-}
-
-// Provets spann (stolpe 379 och 380) med koordinaterna förskjutna (planen 12.1) och bäringarna AE27 och AE38
-// som indata. Hängkedja, triplex, 420 kV, topplina Dotterel som TOPP1 och TOPP2.
-SpanInput sampleInput(CalcMode mode) {
-    SpanInput in;
-    in.settings.mode = mode;
-    in.settings.voltageKv = 420;
-    for (PoleInput* p : {&in.pole1, &in.pole2}) {
-        p->topHolderLengthM = 0.1;
-        p->topHolderWeightKg = 1;
-    }
-    in.settings.bundle = Bundle::Triplex;
-    in.settings.bundleHorizontalM = 0.39;
-    in.settings.bundleVerticalM = 0.45;
-
-    PoleInput& a = in.pole1;
-    a.label = "ST9001";
-    a.northM = 904.92;
-    a.eastM = 1013.87;
-    a.zFas2M = 152.18;
-    a.bisectorGon = 101.78131454121885;
-    a.breakAngleGon = -9.8;
-    a.ahM = 354.24;
-    a.avM = {273.29, 273.29, 273.29};
-    a.topAvM = 273.29;
-    a.chainLengthM = {4.195, 4.195, 4.195};
-    a.chainWeightKg = {400, 400, 400};
-    a.phase1 = {-13.7, -1};
-    a.phase3 = {11, -1};
-    a.top1 = Offset{-6.85, 5};
-    a.top2 = Offset{6.85, 5};
-
-    PoleInput& b = in.pole2;
-    b.label = "ST9002";
-    b.northM = 588.489;
-    b.eastM = 912.581;
-    b.zFas2M = 158.218;
-    b.bisectorGon = 96.78131454121899;
-    b.breakAngleGon = -0.2;
-    b.ahM = 345.39;
-    b.avM = {369.16, 369.16, 369.16};
-    b.topAvM = 369.16;
-    b.chainLengthM = {4.085, 4.085, 4.085};
-    b.chainWeightKg = {220, 220, 220};
-    b.phase1 = {-6.5, 0};
-    b.phase3 = {6.5, 0};
-    b.top1 = Offset{-4.4, 3.81};
-    b.top2 = Offset{4.4, 3.81};
-
-    in.phase = curlewLoads();
-    in.top1 = dotterelLoads();
-    in.top2 = dotterelLoads();
-    return in;
-}
+// Lastfallens vindlastfaktor M (planen 3.4), från provets header.
+using detail::kWindFactor;
 
 // Ett enkelt spann för syntetiska fall: två lika stolpar 300 m isär i norr, hängkedja och raka stolpar.
 // Linorna är en enkel egengjord tabell så att det går att räkna för hand: vinden är wind·M, och nedhänget
@@ -547,6 +456,27 @@ void testBundles() {
     checkNear(d0n[0][1], -6 + H, 1e-6, "S9: Ny, delledare 0 hamnar åt höger vid lyft");
     checkNear(d0e[0][1], -6 - H, 1e-3, "S9: Excel, delledare 0 hamnar åt vänster");
 
+    // S16: 0 < V < Gk·g/2. Ny vänder kedjan uppåt åt vindens håll, Excel ger fel tecken. Utslaget är detsamma
+    // som momentjämvikten kring infästningen, med riktningen ur atan2 av kraftens två delar.
+    for (Wind wind : {Wind::Left, Wind::Right}) {
+        SpanInput lift = simpleInput(CalcMode::New, Bundle::Simplex, 100);
+        lift.pole1.chainWeightKg = {400, 400, 400};
+        const double g = lift.settings.gravity, gk = 400 * g;
+        // Av som ger V = Gk·g/4: av = ah + (av_lf - ah) · mall / stakningsmall, med av_lf ur V.
+        const CaseLoad load = lift.phase.ei[6];
+        const double avLf = (gk / 4 - gk) / (load.iceNPerM + lift.phase.selfWeightNPerM);
+        lift.pole1.avM.fill(300 + (avLf - 300) * load.mall / lift.phase.stakingMall);
+        const Swing s = chainSwing(lift, 0, Wire::Phase2, Stage::Ei, 7, wind);
+        checkNear(s.verticalN, gk / 4, 1e-6, "S16: V = Gk·g/4");
+        const double want = std::atan2(s.horizontalN - s.chainWindN / 2, s.verticalN - gk / 2);
+        checkNear(std::sin(s.angleGon * std::numbers::pi / 200), std::sin(want), 1e-9, "S16: Ny, sidled");
+        checkNear(std::cos(s.angleGon * std::numbers::pi / 200), std::cos(want), 1e-9, "S16: Ny, höjdled");
+        check((std::sin(want) > 0) == (wind == Wind::Left), "S16: kedjan går med vinden");
+        lift.settings.mode = CalcMode::Excel;
+        const Swing e = chainSwing(lift, 0, Wire::Phase2, Stage::Ei, 7, wind);
+        check((e.angleGon < 0) == (wind == Wind::Left), "S16: Excel, fel tecken som arket");
+    }
+
     // Spännstolpe: linan fäster i kedjeinfästningen oavsett Ah, Av och kedja. Duplexens delledare ±H.
     for (auto* in : {&nw, &ex}) {
         in->pole1.chain = Chain::Tension;
@@ -906,6 +836,241 @@ void testSyntheticSpans() {
     }
 }
 
+// Avståndet från punkten p till linjen genom punkterna pts (sträcka för sträcka), i meter.
+double distanceToPolyline(const std::vector<V3>& pts, const V3& p) {
+    double best = 1e18;
+    for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+        const V3& a = pts[i];
+        const V3& b = pts[i + 1];
+        const V3 ab = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        const V3 ap = {p[0] - a[0], p[1] - a[1], p[2] - a[2]};
+        const double len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+        double t = len2 > 0 ? (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / len2 : 0.0;
+        t = std::clamp(t, 0.0, 1.0);
+        const V3 q = {a[0] + t * ab[0], a[1] + t * ab[1], a[2] + t * ab[2]};
+        best = std::min(best, distOf(q, p));
+    }
+    return best;
+}
+
+// Närmaste punkt i listan, i meter.
+double distanceToNearest(const std::vector<V3>& pts, const V3& p) {
+    double best = 1e18;
+    for (const V3& q : pts) best = std::min(best, distOf(q, p));
+    return best;
+}
+
+// Lastfallsnumret ligger i intervallet.
+bool inRange(int value, int lo, int hi) { return value >= lo && value <= hi; }
+
+// Closest ger lastfallens nummer och delledarna (9.1): numret hör ihop med namnet, paret har lastfallen som
+// Case 1 (7-12 och 18-23) eller Case 2 (1-7 och 13-18) kräver, delledarna finns, och punkterna ligger på
+// linornas bågar i sina lastfall (exakt på en punkt i läget Excel, inom 1 mm på 4001 punkter i läget Ny).
+void checkClosest(const SpanInput& in, const Closest& c, const char* what) {
+    const std::string tag = what;
+    check(caseName(c.loadCaseA) == c.caseA, tag + ": caseName(loadCaseA) == caseA");
+    check(caseName(c.loadCaseB) == c.caseB, tag + ": caseName(loadCaseB) == caseB");
+    const int a = c.loadCaseA, b = c.loadCaseB;
+    const bool pairOk = c.caseNo == 1 ? (inRange(a, 7, 12) && inRange(b, 18, 23)) || (inRange(b, 7, 12) && inRange(a, 18, 23))
+                                      : (inRange(a, 1, 7) && inRange(b, 13, 18)) || (inRange(b, 1, 7) && inRange(a, 13, 18));
+    check(pairOk, tag + ": lastfallen hör till Case " + std::to_string(c.caseNo));
+    check(c.subA >= 0 && c.subA < subCount(in, c.a), tag + ": delledare a finns");
+    check(c.subB >= 0 && c.subB < subCount(in, c.b), tag + ": delledare b finns");
+    const bool excel = in.settings.mode == CalcMode::Excel;
+    const int samples = excel ? 20 : 4001;
+    const auto curveA = wireCurve(in, c.a, c.subA, c.stageA, c.loadCaseA, c.wind, samples);
+    const auto curveB = wireCurve(in, c.b, c.subB, c.stageB, c.loadCaseB, c.wind, samples);
+    if (excel) {
+        check(distanceToNearest(curveA, c.pointA) < 1e-9, tag + ": pointA är en av linan a:s 20 punkter");
+        check(distanceToNearest(curveB, c.pointB) < 1e-9, tag + ": pointB är en av linan b:s 20 punkter");
+    } else {
+        check(distanceToPolyline(curveA, c.pointA) < 1e-3, tag + ": pointA ligger på linan a:s båge");
+        check(distanceToPolyline(curveB, c.pointB) < 1e-3, tag + ": pointB ligger på linan b:s båge");
+    }
+}
+
+// Closest (9.1) i provet, och i syntetiska spann med duplex och triplex i båda lägena.
+void testClosestFields() {
+    for (CalcMode mode : {CalcMode::Excel, CalcMode::New}) {
+        const char* tag = mode == CalcMode::Excel ? "prov Excel" : "prov Ny";
+        const SpanInput in = sampleInput(mode);
+        const SpanCalculation calc = calculateSpan(in);
+        check(calc.result.has_value(), std::string(tag) + " räknas");
+        if (!calc.result) continue;
+        checkClosest(in, calc.result->phasePhase, (std::string(tag) + " fas-fas").c_str());
+        if (calc.result->phaseTop) checkClosest(in, *calc.result->phaseTop, (std::string(tag) + " fas-topp").c_str());
+    }
+    for (CalcMode mode : {CalcMode::Excel, CalcMode::New})
+        for (Bundle bundle : {Bundle::Duplex, Bundle::Triplex}) {
+            const std::string tag = std::string(mode == CalcMode::Excel ? "syntetiskt Excel " : "syntetiskt Ny ") +
+                                    (bundle == Bundle::Duplex ? "duplex" : "triplex");
+            SpanInput in = simpleInput(mode, bundle, 100);
+            in.pole2.eastM = 40;   // snett spann, så att linorna inte ligger lika
+            in.pole2.bisectorGon = 100;
+            const SpanCalculation calc = calculateSpan(in);
+            check(calc.result.has_value(), tag + " räknas");
+            if (!calc.result) continue;
+            checkClosest(in, calc.result->phasePhase, (tag + " fas-fas").c_str());
+            if (calc.result->phaseTop) checkClosest(in, *calc.result->phaseTop, (tag + " fas-topp").c_str());
+        }
+}
+
+// subCount, wireExists och caseHasWind (9.2): topplinorna är simplex, faserna följer konfigurationen, en
+// topplina utan tabell eller infästning finns inte, och 101-G, 102-E och 201-F är utan vind.
+void testWireQueries() {
+    SpanInput in = simpleInput(CalcMode::New, Bundle::Triplex, 100);
+    check(subCount(in, Wire::Phase1) == 3 && subCount(in, Wire::Phase2) == 3 && subCount(in, Wire::Phase3) == 3,
+          "triplex ger tre delledare per fas");
+    check(subCount(in, Wire::Top1) == 1 && subCount(in, Wire::Top2) == 1, "topplinorna har en delledare");
+    in.settings.bundle = Bundle::Duplex;
+    check(subCount(in, Wire::Phase2) == 2, "duplex ger två");
+    in.settings.bundle = Bundle::Simplex;
+    check(subCount(in, Wire::Phase2) == 1, "simplex ger en");
+
+    check(wireExists(in, Wire::Phase1) && wireExists(in, Wire::Phase2) && wireExists(in, Wire::Phase3), "faserna finns");
+    check(wireExists(in, Wire::Top1) && wireExists(in, Wire::Top2), "båda topplinorna finns");
+    SpanInput noTable = in;
+    noTable.top2.reset();
+    check(wireExists(noTable, Wire::Top1) && !wireExists(noTable, Wire::Top2), "TOPP2 utan tabell finns inte");
+    SpanInput oneSide = in;
+    oneSide.pole2.top1.reset();
+    check(!wireExists(oneSide, Wire::Top1) && wireExists(oneSide, Wire::Top2), "TOPP1 utan infästning på stolpe 2 finns inte");
+    check(!caseHasWind(noTable, Wire::Top2, Stage::Ei, 7), "en lina som saknas har ingen vind");
+
+    for (Stage stage : {Stage::Ei, Stage::Ep})
+        for (Wire wire : {Wire::Phase1, Wire::Phase2, Wire::Phase3, Wire::Top1, Wire::Top2})
+            for (int caseNo = 1; caseNo <= kCaseCount; ++caseNo) {
+                const bool calm = caseNo == 1 || caseNo == 2 || caseNo == 13;
+                check(caseHasWind(in, wire, stage, caseNo) == !calm,
+                      "caseHasWind " + caseName(caseNo) + (calm ? " är falskt" : " är sant"));
+            }
+    const SpanInput sample = sampleInput(CalcMode::Excel);
+    check(!caseHasWind(sample, Wire::Phase1, Stage::Ep, 13) && caseHasWind(sample, Wire::Phase1, Stage::Ep, 14),
+          "caseHasWind i provet: 201-F utan vind, 202-F8C2 med");
+}
+
+// wireCurve (9.2): arkets 20 punkter i läget Excel (som wirePoints), och bågen i läget Ny med samples
+// punkter (som wireArc, och som wirePoints vid 20). Utan vind ger vänster och höger vind samma linbågar.
+void testWireCurve() {
+    const SpanInput excel = sampleInput(CalcMode::Excel);
+    const auto pts = wirePoints(excel, Wire::Phase1, 1, Stage::Ep, 8, Wind::Right);
+    const auto curve = wireCurve(excel, Wire::Phase1, 1, Stage::Ep, 8, Wind::Right);
+    check(curve.size() == 20, "läget Excel ger 20 punkter");
+    check(wireCurve(excel, Wire::Phase1, 1, Stage::Ep, 8, Wind::Right, 5).size() == 20, "läget Excel ignorerar samples");
+    for (std::size_t j = 0; j < curve.size() && j < pts.size(); ++j)
+        check(curve[j] == V3(pts[j]), "wireCurve är wirePoints i läget Excel");
+
+    SpanInput nw = sampleInput(CalcMode::New);
+    nw.pole2.zFas2M += 3;
+    const auto c64 = wireCurve(nw, Wire::Top2, 0, Stage::Ei, 10, Wind::Left);
+    check(c64.size() == 64, "läget Ny ger 64 punkter som förval");
+    const Arc arc = wireArc(nw, Wire::Top2, 0, Stage::Ei, 10, Wind::Left);
+    for (std::size_t j = 0; j < c64.size(); ++j) {
+        const double u = static_cast<double>(j) / 63.0;
+        const double w = u * (1 - u);
+        for (std::size_t k = 0; k < 3; ++k) {
+            const double origin = k == 0 ? nw.pole1.northM : (k == 1 ? nw.pole1.eastM : nw.pole1.zFas2M);
+            checkNear(c64[j][k], origin + arc.start[k] + u * arc.chord[k] + w * arc.bow[k], 1e-12, "wireCurve är bågen i läget Ny");
+        }
+    }
+    const auto c20 = wireCurve(nw, Wire::Top2, 0, Stage::Ei, 10, Wind::Left, 20);
+    const auto p20 = wirePoints(nw, Wire::Top2, 0, Stage::Ei, 10, Wind::Left);
+    check(c20.size() == 20, "samples 20 ger 20 punkter");
+    for (std::size_t j = 0; j < c20.size(); ++j) check(distOf(c20[j], p20[j]) < 1e-12, "wireCurve(20) är wirePoints i läget Ny");
+    check(wireCurve(nw, Wire::Top2, 0, Stage::Ei, 10, Wind::Left, 1).size() == 2, "samples klampas till 2");
+
+    // Utan vind (101-G, 102-E, 201-F) är linbågarna lika vid båda vindriktningarna. Excels triplex kan byta
+    // plats på delledare 2 och 3 (E8), så fasens bågar jämförs som mängd.
+    for (CalcMode mode : {CalcMode::Excel, CalcMode::New})
+        for (Stage stage : {Stage::Ei, Stage::Ep})
+            for (int caseNo : {1, 2, 13})
+                for (Wire wire : {Wire::Phase1, Wire::Phase2, Wire::Phase3, Wire::Top1}) {
+                    const SpanInput in = sampleInput(mode);
+                    const int subs = subCount(in, wire);
+                    for (int s = 0; s < subs; ++s) {
+                        const auto left = wireCurve(in, wire, s, stage, caseNo, Wind::Left);
+                        bool found = false;
+                        for (int t = 0; t < subs && !found; ++t) {
+                            const auto right = wireCurve(in, wire, t, stage, caseNo, Wind::Right);
+                            double worst = 0;
+                            for (std::size_t j = 0; j < left.size(); ++j) worst = std::max(worst, distOf(left[j], right[j]));
+                            found = worst < 1e-9;
+                        }
+                        check(found, "utan vind: samma linbåge vid båda vindarna, " + caseName(caseNo) + " " + wireName(wire));
+                    }
+                }
+    // Med vind skiljer sig riktningarna åt.
+    const SpanInput in = sampleInput(CalcMode::New);
+    const auto l7 = wireCurve(in, Wire::Phase2, 0, Stage::Ei, 7, Wind::Left);
+    const auto r7 = wireCurve(in, Wire::Phase2, 0, Stage::Ei, 7, Wind::Right);
+    check(distOf(l7[32], r7[32]) > 1.0, "med vind skiljer sig linbågarna åt");
+}
+
+// chainPoints (9.2): längden är kedjans (topplinehållarens för topplinorna), vinkeln är chainSwing inom
+// 0,01 gon, Spänn har änden i infästningen, och delledarnas fästen är wireCurves ändpunkter.
+void testChainPoints() {
+    const double pi = std::numbers::pi;
+    for (CalcMode mode : {CalcMode::Excel, CalcMode::New}) {
+        const SpanInput in = sampleInput(mode);
+        for (int pole = 0; pole < 2; ++pole)
+            for (Wire wire : {Wire::Phase1, Wire::Phase2, Wire::Phase3, Wire::Top1, Wire::Top2})
+                for (Wind wind : {Wind::Left, Wind::Right})
+                    for (int caseNo : {7, 18, 13}) {
+                        const ChainPoints cp = chainPoints(in, pole, wire, Stage::Ep, caseNo, wind);
+                        const PoleInput& P = pole == 0 ? in.pole1 : in.pole2;
+                        const bool top = wire == Wire::Top1 || wire == Wire::Top2;
+                        const double length = top ? P.topHolderLengthM : P.chainLengthM[static_cast<std::size_t>(wire)];
+                        const std::string tag = std::string("kedja ") + (mode == CalcMode::Excel ? "Excel " : "Ny ") +
+                                                wireName(wire) + " stolpe " + std::to_string(pole + 1);
+                        checkNear(distOf(cp.attachment, cp.end), length, 1e-9, tag + ": längden");
+                        const double horizontal = std::hypot(cp.end[0] - cp.attachment[0], cp.end[1] - cp.attachment[1]);
+                        const double angleGon = std::atan2(horizontal, cp.attachment[2] - cp.end[2]) * 200.0 / pi;
+                        const Swing s = chainSwing(in, pole, wire, Stage::Ep, caseNo, wind);
+                        check(std::fabs(angleGon - std::fabs(s.angleGon)) < 0.01, tag + ": vinkeln är chainSwing");
+                        check(cp.subCount == subCount(in, wire), tag + ": subCount");
+                        for (int sub = 0; sub < cp.subCount; ++sub) {
+                            const auto curve = wireCurve(in, wire, sub, Stage::Ep, caseNo, wind);
+                            const V3& end = pole == 0 ? curve.front() : curve.back();
+                            check(distOf(cp.subs[static_cast<std::size_t>(sub)], end) < 1e-9, tag + ": delledarens fäste är bågens ände");
+                        }
+                    }
+    }
+    // Spänn: ingen kedja, så änden är infästningen, och delledarna ligger vid infästningen.
+    SpanInput tension = simpleInput(CalcMode::New, Bundle::Duplex, 100);
+    tension.pole1.chain = Chain::Tension;
+    const ChainPoints tp = chainPoints(tension, 0, Wire::Phase1, Stage::Ei, 7, Wind::Left);
+    check(tp.end == tp.attachment, "Spänn har änden i infästningen");
+    check(tp.subCount == 2 && distOf(tp.subs[0], tp.attachment) > 0.2 && distOf(tp.subs[0], tp.subs[1]) > 0.5,
+          "Spänn: delledarna sitter på sidorna om infästningen");
+    // Hängkedja i ett lastfall med vind svänger bort från lodlinjen.
+    const SpanInput hang = simpleInput(CalcMode::New, Bundle::Simplex, 100);
+    const ChainPoints hp = chainPoints(hang, 0, Wire::Phase2, Stage::Ei, 7, Wind::Left);
+    check(hp.end[1] > hp.attachment[1] + 0.1 && hp.end[2] < hp.attachment[2], "kedjan svänger åt öster i vänster vind");
+}
+
+// spanFraction (9.2): spann 300 m norrut med pointA 120 m bort ger 0,4, och provet ger strecken i PDF:en.
+void testSpanFraction() {
+    const SpanInput in = simpleInput(CalcMode::New, Bundle::Simplex, 0);
+    Closest c;
+    c.pointA = {120, 7, 80};
+    checkNear(spanFraction(in, c), std::hypot(120.0, 7.0) / 300.0, 1e-12, "vågrätt avstånd delat med spannlängden");
+    c.pointA = {120, 0, 80};
+    checkNear(spanFraction(in, c), 0.4, 1e-12, "120 m av 300 m ger 0,4");
+    c.pointA = {-30, 0, 80};
+    check(spanFraction(in, c) > 0.099 && spanFraction(in, c) < 0.101, "inte begränsat till 0-1");
+    c.pointA = {450, 0, 80};
+    checkNear(spanFraction(in, c), 1.5, 1e-12, "bortom stolpe 2 ger över 1");
+
+    const SpanInput sample = sampleInput(CalcMode::Excel);
+    const SpanCalculation calc = calculateSpan(sample);
+    check(calc.result && calc.result->phaseTop.has_value(), "provet har fas-topp");
+    if (!calc.result || !calc.result->phaseTop) return;
+    const double top = spanFraction(sample, *calc.result->phaseTop);
+    const double phase = spanFraction(sample, calc.result->phasePhase);
+    check(top >= 0.46 && top <= 0.56, "fas-topp i provet ligger vid 0,46-0,56: " + std::to_string(top));
+    check(phase >= 0.95 && phase <= 1.05, "fas-fas i provet ligger vid 0,95-1,05: " + std::to_string(phase));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -937,6 +1102,11 @@ int main(int argc, char** argv) {
     run("testExactDistance", testExactDistance);
     run("testSyntheticSpans", testSyntheticSpans);
     run("testSampleNew", testSampleNew);
+    run("testClosestFields", testClosestFields);
+    run("testWireQueries", testWireQueries);
+    run("testWireCurve", testWireCurve);
+    run("testChainPoints", testChainPoints);
+    run("testSpanFraction", testSpanFraction);
     if (gFailures == 0) std::printf("clashcalc: alla tester gick igenom\n");
     return gFailures == 0 ? 0 : 1;
 }

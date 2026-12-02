@@ -52,6 +52,8 @@ private:
     glaze::TabPage nsSida;
     glaze::TabPage lcSida;
     glaze::Panel byggPmPanel;
+    glaze::Label projektRubrik;
+    glaze::Label projektRuta;
     glaze::Label byggPmRubrik;
     glaze::Label byggPmBla;
     glaze::Label byggPmGron;
@@ -304,7 +306,7 @@ private:
     // Svarar om det lyckades. Vid fel visas en meddelanderuta och cellen återställs.
     bool saveDocValue(std::size_t def, int column);
 
-    // Väljer linan name på linraden conductorRow (plats i kConductorRows): projektets kopia
+    // Väljer linan name på linraden conductorRow (plats i kConductorKeys): projektets kopia
     // återanvänds, annars kopieras registrets lina in. Svarar om det lyckades.
     bool chooseConductor(std::size_t conductorRow, const std::string& name);
 

@@ -1,7 +1,8 @@
 #include "clash_span_dialog.h"
 
-#include <array>
+#include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -9,20 +10,14 @@
 
 #include "clashCalc/clash_calc.h"
 #include "clashCalc/clash_input.h"
+#include "clashReportSheet/clash_report.h"
 #include "tableText/table_text.h"
 
 namespace {
 
-using kalkyl::clashcalc::CalcMode;
-using kalkyl::clashcalc::Chain;
-using kalkyl::clashcalc::Closest;
-using kalkyl::clashcalc::LineLoads;
-using kalkyl::clashcalc::PoleInput;
-using kalkyl::clashcalc::Stage;
-using kalkyl::clashcalc::Wire;
-
-const gfx::Color kOkText{60, 170, 90, 255};
-const gfx::Color kNotOkText{220, 60, 60, 255};
+namespace cc = kalkyl::clashcalc;
+namespace cs = kalkyl::clashsceneview;
+namespace gv = kalkyl::clashgeometryview;
 
 // Tal med decimalkomma och det antal decimaler som visas.
 std::string num(double value, int decimals)
@@ -30,242 +25,301 @@ std::string num(double value, int decimals)
     return kalkyl::tabletext::formatDecimal(value, decimals);
 }
 
-// Tal i kortaste form som läses tillbaka exakt, med decimalkomma (för indata som användaren skrivit).
-std::string shortNum(double value)
+// En punkt i ritningens form ur ett avstånd från FAS2 (x åt höger, z uppåt).
+gv::Point pointOf(const cc::Offset& offset)
 {
-    return kalkyl::tabletext::formatDecimal(value);
+    return gv::Point{offset.xM, offset.zM};
 }
 
-// Stadiets namn i tabellerna.
-const char* stageName(Stage stage)
+// Ritningens geometri för stolpen ur beräkningens indata: infästningarna relativt FAS2, kedjan
+// per fas (inte vid spänn) och topplinehållaren när en topplina finns, och delledarna ur
+// faskonfigurationen med de gemensamma avstånden.
+gv::PoleGeometry geometryOf(const cc::PoleInput& pole, const cc::Settings& settings, bool hasTop)
 {
-    return stage == Stage::Ei ? "Ei" : "Ep";
+    gv::PoleGeometry g;
+    g.phase1 = pointOf(pole.phase1);
+    g.phase3 = pointOf(pole.phase3);
+    if (pole.top1)
+        g.top1 = pointOf(*pole.top1);
+    if (pole.top2)
+        g.top2 = pointOf(*pole.top2);
+    g.tension = pole.chain == cc::Chain::Tension;
+    if (!g.tension) {
+        for (std::size_t i = 0; i < 3; ++i)
+            g.chainLengthM[i] = pole.chainLengthM[i];
+    }
+    if (hasTop && !g.tension)
+        g.holderLengthM = pole.topHolderLengthM;
+    if (settings.bundle == cc::Bundle::Duplex) {
+        g.bundleCount = 2;
+        g.bundleHorizontalM = settings.bundleHorizontalM;
+    } else if (settings.bundle == cc::Bundle::Triplex) {
+        g.bundleCount = 3;
+        g.bundleHorizontalM = settings.bundleHorizontalM;
+        g.bundleVerticalM = settings.bundleVerticalM;
+    }
+    return g;
 }
 
-// Spänningsnivån som den visas: 72,5 och heltal utan decimaler.
-std::string voltageText(double kv)
+// Texten Om beräkningen: läget, konstanterna, kedjans vindbredd och toleransen (läget Ny),
+// anmärkningarna och informationstexten.
+std::string aboutTextOf(const cc::PlannedSpan& span, const cc::SpanInput& in)
 {
-    return shortNum(kv) + " kV";
-}
-
-// En lina på en rad: aₙ, mallen vid stakningstemperaturen, egentyngden och vindtrycket. Linhöjden
-// följer av vindtrycket (konstanterna är fasta), och under referenshöjden gäller förvalet.
-std::string lineText(const std::string& name, const LineLoads& line)
-{
-    std::string text = name + ": aₙ " + num(line.normalSpanM, 1) + " m, mall " + num(line.stakingMall, 2)
-        + ", egentyngd " + num(line.selfWeightNPerM, 3) + " N/m, vindtryck " + num(line.windPressureNPerM2, 1)
-        + " N/m²";
-    constexpr double kBasePressure = 500.0 * 0.5;      // 500 N/m² gånger Gq, Gc och Cc
-    constexpr double kGradientPressure = 6.0 * 0.5;    // 6 N/m³ gånger Gq, Gc och Cc
-    constexpr double kReferenceHeightM = 25.0;
-    if (line.windPressureNPerM2 > kBasePressure + 1e-9) {
-        double height = kReferenceHeightM + (line.windPressureNPerM2 - kBasePressure) / kGradientPressure;
-        text += ", linhöjd " + num(height, 1) + " m";
+    const std::string nl(1, char{10});
+    const bool excel = in.settings.mode == cc::CalcMode::Excel;
+    std::string text = excel ? "Läge Excel: räknar som arket." : "Läge Ny: rättar felen i Excel-arket.";
+    text += nl + "Konstanter: vindtryck 500 N/m² vid referenshöjden 25 m och 6 N/m³ över den, istjocklek 18 mm,"
+        " isdensitet 917,4 kg/m³, g " + num(in.settings.gravity, 2) + " m/s², Gq 1, Gc 0,5, Cc 1, minsta islast 20 N/m,"
+        " transponeringslastfall 101-G, π " + (excel ? num(in.settings.pi, 4) : std::string("exakt")) + ".";
+    if (!excel) {
+        text += nl + "Kedjans vindbredd " + num(cc::kChainWindWidthM, 2) + " m. Toleransen för minsta avståndet "
+            + num(cc::kExactToleranceM * 1000.0, 3) + " mm.";
+    }
+    for (const auto& note : span.notes)
+        text += nl + "Anmärkning: " + note;
+    if (excel) {
+        text += nl + "Spannen är uppdelade i 20 punkter som tillämpas för att mäta minsta avstånd mellan två linbågar."
+                     " I vissa fall kan det verkliga minsta avståndet mellan linbågarna vara mindre än vad som redovisas här.";
     } else {
-        text += ", linhöjd högst 25,0 m";
+        text += nl + "Minsta avståndet är exakt mellan linbågarna, inom 0,001 mm.";
     }
+    text += nl + "I tabellerna står Case 1 först och Case 2 efter | när det räknades. För fas–fas och topp–topp är"
+                 " rubrikens topp och fas parets första och andra lina.";
     return text;
 }
 
-// Samma lina på båda topplinorna (Topplina höger är Samma): jämför lasterna.
-bool sameLine(const LineLoads& a, const LineLoads& b)
+// Postar ett anrop till UI-tråden som hoppas över om fönstret hunnit försvinna.
+void postIfAlive(const std::shared_ptr<bool>& alive, std::function<void()> fn)
 {
-    return a.selfWeightNPerM == b.selfWeightNPerM && a.normalSpanM == b.normalSpanM && a.stakingMall == b.stakingMall
-        && a.windPressureNPerM2 == b.windPressureNPerM2;
-}
-
-// En stolpe på en rad: kedjan, ah, av per fas, brytvinkeln och tillsatsvikten. Vid spänn används
-// inget av dem.
-std::string poleText(const PoleInput& pole)
-{
-    if (pole.chain == Chain::Tension)
-        return pole.label + ": spänn (linan fäster i kedjeinfästningen)";
-    std::string text = pole.label + ": häng, ah " + num(pole.ahM, 2) + " m, av " + num(pole.avM[0], 2) + " / "
-        + num(pole.avM[1], 2) + " / " + num(pole.avM[2], 2) + " m, brytvinkel " + num(pole.breakAngleGon, 2) + " gon";
-    bool same = pole.chainLengthM[0] == pole.chainLengthM[1] && pole.chainLengthM[1] == pole.chainLengthM[2]
-        && pole.chainWeightKg[0] == pole.chainWeightKg[1] && pole.chainWeightKg[1] == pole.chainWeightKg[2];
-    if (same) {
-        text += ", kedja " + shortNum(pole.chainLengthM[0]) + " m och " + shortNum(pole.chainWeightKg[0]) + " kg";
-    } else {
-        for (std::size_t i = 0; i < 3; ++i) {
-            text += std::string(i == 0 ? ", kedja " : "; ") + "FAS" + std::to_string(i + 1) + " "
-                + shortNum(pole.chainLengthM[i]) + " m och " + shortNum(pole.chainWeightKg[i]) + " kg";
-        }
-    }
-    if (pole.extraWeightKg != 0)
-        text += ", tillsatsvikt " + shortNum(pole.extraWeightKg) + " kg";
-    return text;
-}
-
-// En cell i resultattabellen: Case 1 med en decimal, Case 2 efter " | " när den räknades, och
-// ett streck för det som inte räknas.
-std::string cellText(const kalkyl::clashcalc::TableCell& cell)
-{
-    std::string text = cell.case1 ? num(*cell.case1, 1) : std::string("–");
-    if (cell.case2)
-        text += " | " + num(*cell.case2, 1);
-    return text;
-}
-
-// Parets namn, till exempel "FAS1–TOPP1" (tankstreck mellan linorna).
-std::string pairName(Wire a, Wire b)
-{
-    return kalkyl::clashcalc::wireName(a) + "–" + kalkyl::clashcalc::wireName(b);
-}
-
-// Raderna för en vindriktning: paret och de åtta fallen.
-std::vector<std::vector<std::string>> windRows(const kalkyl::clashcalc::SpanResult& result, std::size_t wind)
-{
-    std::vector<std::vector<std::string>> rows;
-    for (const auto& row : result.rows) {
-        std::vector<std::string> cells{pairName(row.a, row.b)};
-        for (const auto& cell : row.cells[wind])
-            cells.push_back(cellText(cell));
-        rows.push_back(std::move(cells));
-    }
-    return rows;
-}
-
-// Linan i ett minsta avstånd som lastfall, namn och stadium: "104-E6B4 (TOPP1, Ei)".
-std::string closestLine(const std::string& caseName, Wire wire, Stage stage)
-{
-    return caseName + " (" + kalkyl::clashcalc::wireName(wire) + ", " + stageName(stage) + ")";
-}
-
-// Sammanfattningsraden för fas-topp eller fas-fas: minsta avståndet, lastfallen, fallet och kravet.
-// För fas-topp är a fasen och b toppen, eller tvärtom; raden skriver topp och fas rätt åt.
-std::string summaryText(const std::string& title, const Closest& closest, double required, bool ok, bool phaseTop)
-{
-    std::string text = title + ": minsta avstånd " + num(closest.distanceM, 3) + " m. ";
-    if (phaseTop) {
-        bool aIsTop = closest.a == Wire::Top1 || closest.a == Wire::Top2;
-        std::string top = aIsTop ? closestLine(closest.caseA, closest.a, closest.stageA)
-                                 : closestLine(closest.caseB, closest.b, closest.stageB);
-        std::string phase = aIsTop ? closestLine(closest.caseB, closest.b, closest.stageB)
-                                   : closestLine(closest.caseA, closest.a, closest.stageA);
-        text += "Lastfall topp: " + top + ", lastfall fas: " + phase;
-    } else {
-        text += "Lastfall " + kalkyl::clashcalc::wireName(closest.a) + ": "
-            + closestLine(closest.caseA, closest.a, closest.stageA) + ", lastfall "
-            + kalkyl::clashcalc::wireName(closest.b) + ": " + closestLine(closest.caseB, closest.b, closest.stageB);
-    }
-    text += " (Case " + std::to_string(closest.caseNo) + "). Krav " + num(required, 2) + " m: "
-        + (ok ? "OK" : "EJ OK");
-    return text;
+    std::weak_ptr<bool> weak = alive;
+    glaze::app().post([weak, fn = std::move(fn)] {
+        if (weak.lock())
+            fn();
+    });
 }
 
 } // namespace
 
-// Bygger fönstrets texter och tabellrader ur spannet och dess beräkning. Det som visas kopieras
-// hit, så att anroparen inte behöver låta spannet leva kvar. Utan resultat visas orsakerna.
-void ClashSpanDialog::setSpan(const kalkyl::clashcalc::PlannedSpan& span, const kalkyl::clashcalc::SpanCalculation& calc)
+// Bygger fönstrets bladen, ritningarna och texten ur spannet och dess beräkning. Det som visas
+// kopieras hit, så att anroparen inte behöver låta spannet leva kvar. Utan resultat visas
+// orsakerna i texten längst ned och 3D har inget att visa.
+void ClashSpanDialog::setSpan(const kalkyl::clashcalc::PlannedSpan& span, const kalkyl::clashcalc::SpanCalculation& calc,
+                              const std::string& projectName)
 {
+    span_ = span;
+    calc_ = calc;
     title_ = "Spann " + span.label;
-    mode_.clear();
-    input_.clear();
-    info_.clear();
-    phaseTop_ = {};
-    phasePhase_ = {};
-    leftRows_.clear();
-    rightRows_.clear();
+    hasResult_ = calc.result && span.input;
+    sceneBuilt_ = false;
 
-    if (!calc.result || !span.input) {
-        input_ = "Spannet har inget resultat.";
+    if (!hasResult_) {
+        aboutText_ = "Spannet har inget resultat.";
         for (const auto& issue : calc.issues)
-            input_ += std::string(1, char{10}) + issue.message;
+            aboutText_ += std::string(1, char{10}) + issue.message;
         for (const auto& reason : span.reasons)
-            input_ += std::string(1, char{10}) + reason;
+            aboutText_ += std::string(1, char{10}) + reason;
         return;
     }
 
     const auto& in = *span.input;
     const auto& result = *calc.result;
-    const bool excel = in.settings.mode == CalcMode::Excel;
-    const std::string nl(1, char{10});
+    namespace crs = kalkyl::clashreportsheet;
+    indataBlad.setReport(crs::buildInputReport(span, result, projectName));
+    resultatBlad.setReport(crs::buildResultReport(span, result));
 
-    mode_ = excel ? "Läge Excel: räknar som arket." : "Läge Ny: rättar felen i Excel-arket.";
+    const bool hasTop = in.top1.has_value() || in.top2.has_value();
+    geo1View.setGeometry(geometryOf(in.pole1, in.settings, hasTop));
+    geo1View.setTitle(crs::poleTag(in.pole1.label, "Stp "));
+    geo2View.setGeometry(geometryOf(in.pole2, in.settings, hasTop));
+    geo2View.setTitle(crs::poleTag(in.pole2.label, "Stp "));
 
-    // Indatat i korthet, en rad per sak.
-    input_ = "Spannlängd " + num(result.spanLengthM, 2) + " m, höjdskillnad " + num(result.heightDifferenceM, 3)
-        + " m (Z FAS2 i " + in.pole2.label + " minus " + in.pole1.label + ").";
-    input_ += nl + "Bäring vid " + in.pole1.label + " " + num(result.bisectorGon[0], 2) + " gon, vid "
-        + in.pole2.label + " " + num(result.bisectorGon[1], 2) + " gon.";
-    input_ += nl + lineText("Faslina", in.phase);
-    if (in.top1)
-        input_ += nl + lineText("Topplina vänster (TOPP1)", *in.top1);
-    if (in.top2) {
-        if (in.top1 && sameLine(*in.top1, *in.top2))
-            input_ += nl + "Topplina höger (TOPP2): som vänster.";
-        else
-            input_ += nl + lineText("Topplina höger (TOPP2)", *in.top2);
-    }
-    input_ += nl + poleText(in.pole1);
-    input_ += nl + poleText(in.pole2);
-    input_ += nl + "Krav enligt " + voltageText(in.settings.voltageKv) + ": fas–fas " + num(result.requiredPhasePhaseM, 2)
-        + " m, fas–topp " + num(result.requiredPhaseTopM, 2) + " m.";
-    input_ += nl + "Konstanter: vindtryck 500 N/m² vid referenshöjden 25 m och 6 N/m³ över den, istjocklek 18 mm,"
-        " isdensitet 917,4 kg/m³, g " + num(in.settings.gravity, 2) + " m/s², Gq 1, Gc 0,5, Cc 1, minsta islast 20 N/m,"
-        " transponeringslastfall 101-G, π " + (excel ? num(in.settings.pi, 4) : std::string("exakt")) + ".";
-    if (!excel) {
-        input_ += nl + "Kedjans vindbredd " + num(kalkyl::clashcalc::kChainWindWidthM, 2) + " m. Toleransen för minsta avståndet "
-            + num(kalkyl::clashcalc::kExactToleranceM * 1000.0, 3) + " mm.";
-    }
-    for (const auto& note : span.notes)
-        input_ += nl + "Anmärkning: " + note;
-
-    leftRows_ = windRows(result, 0);
-    rightRows_ = windRows(result, 1);
-
-    if (result.phaseTop) {
-        phaseTop_.text = summaryText("Fas–topp", *result.phaseTop, result.requiredPhaseTopM, result.phaseTopOk.value_or(false), true);
-        phaseTop_.verdict = result.phaseTopOk.value_or(false) ? Verdict::Ok : Verdict::NotOk;
-    } else {
-        phaseTop_.text = "Fas–topp: ingen topplina.";
-    }
-    phasePhase_.text = summaryText("Fas–fas", result.phasePhase, result.requiredPhasePhaseM, result.phasePhaseOk, false);
-    phasePhase_.verdict = result.phasePhaseOk ? Verdict::Ok : Verdict::NotOk;
-
-    if (excel) {
-        info_ = "Spannen är uppdelade i 20 punkter som tillämpas för att mäta minsta avstånd mellan två linbågar."
-                " I vissa fall kan det verkliga minsta avståndet mellan linbågarna vara mindre än vad som redovisas här.";
-    } else {
-        info_ = "Minsta avståndet är exakt mellan linbågarna, inom 0,001 mm.";
-    }
-    info_ += nl + "I tabellerna står Case 1 först och Case 2 efter | när det räknades. För fas–fas och topp–topp är"
-                  " rubrikens topp och fas parets första och andra lina.";
+    aboutText_ = aboutTextOf(span, in);
 }
 
-// Startlogik, körs när fönstret laddas (aldrig i konstruktorn): rubrik, texter och tabellrader.
+// Startlogik, körs när fönstret laddas (aldrig i konstruktorn): rubrik, texten om beräkningen
+// och rullistornas poster. Fliken 3D byggs först när den visas.
 void ClashSpanDialog::onLoad(glaze::Widget*, glaze::EventArgs&)
 {
     setTitle(title_.empty() ? std::string("Spann") : title_);
-    titleLbl.setText(title_);
-    modeLbl.setText(mode_);
-    inputLbl.setText(input_);
-    infoLbl.setText(info_);
-    paintSummary(phaseTopLbl, phaseTop_);
-    paintSummary(phasePhaseLbl, phasePhase_);
+    omLbl.setText(aboutText_);
 
-    std::vector<glaze::Table::Row> left;
-    for (const auto& cells : leftRows_)
-        left.push_back({.cells = cells});
-    leftList.setRows(std::move(left));
+    filling_ = true;
+    views_.clear();
+    std::vector<std::string> views;
+    views_.push_back(cs::SceneView::AllCases);
+    views.push_back("Alla lastfall");
+    if (hasResult_ && calc_.result->phaseTop) {
+        views_.push_back(cs::SceneView::PhaseTop);
+        views.push_back("Minsta avstånd fas–topp");
+    }
+    views_.push_back(cs::SceneView::PhasePhase);
+    views.push_back("Minsta avstånd fas–fas");
+    views_.push_back(cs::SceneView::LoadCase);
+    views.push_back("Ett lastfall");
+    visaDrop.setItems(std::move(views));
+    visaDrop.setSelectedIndex(0);
 
-    std::vector<glaze::Table::Row> right;
-    for (const auto& cells : rightRows_)
-        right.push_back({.cells = cells});
-    rightList.setRows(std::move(right));
+    std::vector<std::string> cases;
+    for (int n = 1; n <= cc::kCaseCount; ++n)
+        cases.push_back(cc::caseName(n));
+    lastfallDrop.setItems(std::move(cases));
+    const int firstCase = hasResult_ ? cs::loadCaseChoice(*calc_.result).caseNo : 7;
+    lastfallDrop.setSelectedIndex(std::clamp(firstCase, 1, cc::kCaseCount) - 1);
+    filling_ = false;
+
+    updateSceneControls();
+    if (!hasResult_) {
+        scenInfo.setText("Spannet har inget resultat att visa i 3D.");
+        flikar.setSelectedIndex(0);
+    }
 }
 
-// Lägger in en sammanfattningsrad och färgar den efter domen: grön för OK, röd för EJ OK och
-// annars vanlig text.
-void ClashSpanDialog::paintSummary(glaze::Label& label, const SummaryLine& line)
+// Flikbytet: första gången fliken 3D visas byggs scenen, i pump-svansen så att layouten och
+// ritytans storlek är klara och hela spannet ryms i bild.
+void ClashSpanDialog::flikarChanged(glaze::Widget*, glaze::ChangeArgs&)
 {
-    label.setText(line.text);
-    if (line.verdict == Verdict::Ok)
-        label.setColor(kOkText);
-    else if (line.verdict == Verdict::NotOk)
-        label.setColor(kNotOkText);
-    else
-        label.setRole(glaze::Label::Role::Text);
+    if (!hasResult_ || sceneBuilt_ || flikar.selectedIndex() != flikar.pageIndex(scenSida))
+        return;
+    sceneBuilt_ = true;
+    postIfAlive(alive_, [this] { rebuildScene(false); });
+}
+
+// Ett val i rutorna i 3D. Väljs Ett lastfall tas stadium, vind och lastfall ur det minsta avstånd
+// som har minst marginal. Därefter tänds rutorna efter vyn och scenen byggs om med kameran kvar.
+void ClashSpanDialog::sceneChoiceChanged(glaze::Widget* sender, glaze::ChangeArgs&)
+{
+    if (filling_ || !hasResult_)
+        return;
+    if (sender == &visaDrop) {
+        const int index = visaDrop.selectedIndex();
+        if (index >= 0 && static_cast<std::size_t>(index) < views_.size() && views_[static_cast<std::size_t>(index)] == cs::SceneView::LoadCase) {
+            const cs::SceneChoice pick = cs::loadCaseChoice(*calc_.result);
+            filling_ = true;
+            stadiumDrop.setSelectedIndex(pick.stage ? (*pick.stage == cc::Stage::Ei ? 1 : 2) : 0);
+            vindDrop.setSelectedIndex(pick.wind ? (*pick.wind == cc::Wind::Left ? 1 : 2) : 0);
+            lastfallDrop.setSelectedIndex(std::clamp(pick.caseNo, 1, cc::kCaseCount) - 1);
+            filling_ = false;
+        }
+    }
+    updateSceneControls();
+    if (sceneBuilt_)
+        rebuildScene(true);
+}
+
+// Ortografisk: växlar projektionen. Kameran står kvar.
+void ClashSpanDialog::ortoChkChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    scen.setOrthographic(ortoChk.isChecked());
+}
+
+// En kameraknapp: kameran glider till läget. Fas–topp och Fas–fas saknar läge när spannet inte
+// har det minsta avståndet, och då gör knappen ingenting.
+void ClashSpanDialog::presetClicked(glaze::Widget* sender, glaze::ClickArgs&)
+{
+    if (!hasResult_ || !sceneBuilt_)
+        return;
+    cs::ScenePreset preset = cs::ScenePreset::Overview;
+    if (sender == &langsBtn)
+        preset = cs::ScenePreset::AlongSpan;
+    else if (sender == &sidanBtn)
+        preset = cs::ScenePreset::Side;
+    else if (sender == &uppifranBtn)
+        preset = cs::ScenePreset::Top;
+    else if (sender == &fasToppBtn)
+        preset = cs::ScenePreset::PhaseTop;
+    else if (sender == &fasFasBtn)
+        preset = cs::ScenePreset::PhasePhase;
+    const auto camera = cs::sceneCamera(scen.scene(), *calc_.result, *span_.input, preset);
+    if (camera)
+        scen.showCamera(*camera);
+}
+
+// Musen över scenen: utan tryck blir linan under pekaren vit och raden under vyn säger vilken
+// den är. Under ett drag (vrida, flytta) ändras ingenting.
+void ClashSpanDialog::scenMouseMove(glaze::Widget*, glaze::CanvasMouseArgs& e)
+{
+    if (!sceneBuilt_ || e.button != gfx::MouseButton::None)
+        return;
+    scen.highlightAt(e.local);
+    showSceneInfo(scen.infoAt(e.local));
+}
+
+// Bygger scenen ur valen i rutorna och lägger in den. keepCamera false ramar in hela spannet.
+void ClashSpanDialog::rebuildScene(bool keepCamera)
+{
+    if (!hasResult_)
+        return;
+    cs::Scene scene = cs::buildScene(*span_.input, *calc_.result, span_.info ? &*span_.info : nullptr,
+                                     choiceFromControls());
+    caption_ = scene.caption;
+    scen.setScene(std::move(scene), keepCamera);
+    showSceneInfo("");
+}
+
+// Läser valen i rutorna till ett SceneChoice: vyn ur visaDrop, stadium och vind (tomt = båda),
+// lastfallet och Övriga linor.
+cs::SceneChoice ClashSpanDialog::choiceFromControls() const
+{
+    cs::SceneChoice choice;
+    const int view = visaDrop.selectedIndex();
+    if (view >= 0 && static_cast<std::size_t>(view) < views_.size())
+        choice.view = views_[static_cast<std::size_t>(view)];
+    const int stage = stadiumDrop.selectedIndex();
+    if (stage == 1)
+        choice.stage = cc::Stage::Ei;
+    else if (stage == 2)
+        choice.stage = cc::Stage::Ep;
+    const int wind = vindDrop.selectedIndex();
+    if (wind == 1)
+        choice.wind = cc::Wind::Left;
+    else if (wind == 2)
+        choice.wind = cc::Wind::Right;
+    choice.caseNo = std::max(lastfallDrop.selectedIndex(), 0) + 1;
+    choice.otherWires = ovrigaChk.isChecked();
+    return choice;
+}
+
+// Tänder och släcker rutorna efter vyn. Stadium och vind gäller i Alla lastfall och Ett lastfall,
+// Lastfall bara i Ett lastfall och Övriga linor i de tre sista vyerna. Kameraknapparna för
+// minsta avstånd är tända bara när spannet har en topplina (fas–fas finns alltid).
+void ClashSpanDialog::updateSceneControls()
+{
+    const int index = visaDrop.selectedIndex();
+    cs::SceneView view = cs::SceneView::AllCases;
+    if (index >= 0 && static_cast<std::size_t>(index) < views_.size())
+        view = views_[static_cast<std::size_t>(index)];
+    const bool all = view == cs::SceneView::AllCases;
+    const bool one = view == cs::SceneView::LoadCase;
+
+    const auto setEnabled = [](glaze::Widget& widget, bool on) {
+        if (on)
+            widget.enable();
+        else
+            widget.disable();
+    };
+    setEnabled(stadiumDrop, all || one);
+    setEnabled(vindDrop, all || one);
+    setEnabled(lastfallDrop, one);
+    setEnabled(ovrigaChk, !all);
+
+    const bool result = hasResult_;
+    setEnabled(helaBtn, result);
+    setEnabled(langsBtn, result);
+    setEnabled(sidanBtn, result);
+    setEnabled(uppifranBtn, result);
+    setEnabled(fasToppBtn, result && calc_.result->phaseTop.has_value());
+    setEnabled(fasFasBtn, result);
+    setEnabled(ortoChk, result);
+}
+
+// Lägger in raden under vyn: bildtexten och, när pekaren står på en lina, kedja eller ett minsta
+// avstånd, dess text på en rad för sig. Texten byts bara när den ändrats.
+// (hover är texten för det pekaren står på, tom när den inte står på något.)
+void ClashSpanDialog::showSceneInfo(const std::string& hover)
+{
+    std::string text = caption_;
+    if (!hover.empty())
+        text += std::string(1, char{10}) + hover;
+    if (scenInfo.text() != text)
+        scenInfo.setText(text);
 }

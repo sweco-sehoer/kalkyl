@@ -40,6 +40,9 @@ struct SheetShape {
     // emot inget, och kopieringen hoppar över dem helt. En värd som vill klistra in i raderna bakom
     // dem tar inklistringen själv (SheetHost::pasteBlock). Tom = inga.
     std::function<bool(int row)> hiddenRow;
+    // En låst cell som tar emot fältet ändå, eftersom ändringarna tidigare i samma inklistring låser
+    // upp den (Kedja = Häng i Sammanslagning). Tom = inga.
+    std::function<bool(int row, int column, const std::vector<CellEdit>& earlier)> opens;
 };
 
 // Ett planerat inklistrat block: ändringarna, om en rubrikrad hoppades över, och blockets

@@ -87,10 +87,23 @@ void MainWindow::initializeComponent()
     lcPanel.name = "lcPanel";
     lcPanel.dock = glaze::Dock::Fill;
 
+    projektRubrik.name = "projektRubrik";
+    projektRubrik.setText("Projekt");
+    projektRubrik.setRole(glaze::Label::Role::Heading);
+    projektRubrik.x = 16;
+    projektRubrik.y = 12;
+
+    projektRuta.name = "projektRuta";
+    projektRuta.setText("■");
+    projektRuta.setColor(gfx::Color{30, 175, 165, 255});
+    projektRuta.setToolTip("Projektets namn och nummer");
+    projektRuta.anchorLeft = {"projektRubrik", 12};
+    projektRuta.y = 18;
+
     byggPmRubrik.name = "byggPmRubrik";
     byggPmRubrik.setText("Enligt ByggPM");
     byggPmRubrik.setRole(glaze::Label::Role::Heading);
-    byggPmRubrik.x = 16;
+    byggPmRubrik.anchorLeft = {"projektRuta", 24};
     byggPmRubrik.y = 12;
 
     byggPmBla.name = "byggPmBla";
@@ -776,7 +789,7 @@ void MainWindow::initializeComponent()
     smslVisaBtn.name = "smslVisaBtn";
     smslVisaBtn.setText("Visa spannet…");
     smslVisaBtn.setImg(glaze::stockIcon(glaze::StockIcon::Show));
-    smslVisaBtn.setToolTip("Visar tabellerna för vänster och höger vind och minsta avstånden för det valda spannet.");
+    smslVisaBtn.setToolTip("Visar redovisningen som Excel-utskriften och spannet i 3D för det valda spannet.");
     smslVisaBtn.anchorLeft = {"smslSpannRubrik", 16};
     smslVisaBtn.y = 6;
 
@@ -883,6 +896,8 @@ void MainWindow::initializeComponent()
     linSida.adopt(linPanel);
     nsSida.adopt(nsPanel);
     lcSida.adopt(lcPanel);
+    byggPmPanel.adopt(projektRubrik);
+    byggPmPanel.adopt(projektRuta);
     byggPmPanel.adopt(byggPmRubrik);
     byggPmPanel.adopt(byggPmBla);
     byggPmPanel.adopt(byggPmGron);

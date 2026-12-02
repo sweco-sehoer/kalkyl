@@ -26,6 +26,11 @@ inline constexpr std::string_view kTopLeftConductorKey  = "top_conductor_left";
 inline constexpr std::string_view kTopRightConductorKey = "top_conductor_right";
 inline constexpr std::string_view kSameConductor        = "Samma";
 
+// Projektets namn och nummer i Dokumentation (gruppen Projekt). Båda är fri text, och numret
+// sparas som text så att inledande nollor står kvar.
+inline constexpr std::string_view kProjectNameKey   = "project_name";
+inline constexpr std::string_view kProjectNumberKey = "project_number";
+
 // En uppgift i fliken Dokumentation (planen 3.5). value är kanonisk text: tal med punkt,
 // val som text, linans namn för linraderna. key är radens stabila nyckel.
 struct DocValue { std::string key; std::string value; std::string reference; };

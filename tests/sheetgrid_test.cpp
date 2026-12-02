@@ -390,6 +390,22 @@ void testHiddenRows()
     CHECK(!host.pasteBlock({{"1"}}, {0, 0}));
 }
 
+// En låst cell tar emot fältet när en tidigare ändring i blocket låser upp den, annars ignoreras det.
+void testOpens()
+{
+    SheetShape shape;
+    shape.rowCount = 3;
+    shape.columnCount = 1;
+    shape.isInput = [](int row, int) { return row == 0; };
+    CHECK(sheetgrid::planSheetPaste({0, 0}, {{"öppna"}, {"1"}, {"2"}}, shape).edits.size() == 1);
+    shape.opens = [](int row, int, const std::vector<sheetgrid::CellEdit>& earlier) {
+        return row == 1 && !earlier.empty() && earlier.front().text == "öppna";
+    };
+    const SheetPaste opened = sheetgrid::planSheetPaste({0, 0}, {{"öppna"}, {"1"}, {"2"}}, shape);
+    CHECK(opened.edits.size() == 2 && findEdit(opened, 1, 0) && findEdit(opened, 2, 0) == nullptr);
+    CHECK(sheetgrid::planSheetPaste({0, 0}, {{"stängd"}, {"1"}, {"2"}}, shape).edits.size() == 1);
+}
+
 } // namespace
 
 int main()
@@ -404,6 +420,7 @@ int main()
     testHeaderNoRow();
     testSingleValue();
     testHiddenRows();
+    testOpens();
     if (g_failures == 0)
         std::cout << "sheetgrid: alla tester gick igenom" << std::endl;
     return g_failures == 0 ? 0 : 1;

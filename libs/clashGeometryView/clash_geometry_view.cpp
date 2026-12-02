@@ -127,21 +127,65 @@ void ClashGeometryView::setGeometry(PoleGeometry geometry) {
 
 const PoleGeometry& ClashGeometryView::geometry() const { return geometry_; }
 
+// Byter paletten och ritar om.
+void ClashGeometryView::setPalette(Palette palette) {
+    if (palette == palette_) return;
+    palette_ = palette;
+    invalidate();
+}
+
+ClashGeometryView::Palette ClashGeometryView::palette() const { return palette_; }
+
+// Byter rubriken i den vita rutan och ritar om.
+void ClashGeometryView::setTitle(std::string title) {
+    if (title == title_) return;
+    title_ = std::move(title);
+    invalidate();
+}
+
+const std::string& ClashGeometryView::title() const { return title_; }
+
 // Ritar ytan, rubrikraden, axlarna genom FAS2, delarna i en gemensam skala (z uppåt, minst 2 m i
 // varje led så att en smal stolpe inte blåses upp), etiketterna och skalstocken. Utan geometri
 // står en upplysning mitt i ytan.
 void ClashGeometryView::draw(const glaze::Ctx& c) {
     glaze::Panel::draw(c);
     const gfx::Rectf in = innerBounds(c);
-    const gfx::Color text = c.theme->colors.text;
-    const gfx::Color dim = c.theme->colors.textDim;
-    const gfx::Color accent = c.theme->colors.accent;
-    const gfx::Color axis = c.theme->colors.border;
+    const bool sheet = palette_ == Palette::Sheet;
+    // Paletten: temats färger, eller utskriftens (ljusorange yta, svart text, blå FAS, röd TOPP).
+    gfx::Color text = c.theme->colors.text;
+    gfx::Color dim = c.theme->colors.textDim;
+    gfx::Color accent = c.theme->colors.accent;
+    gfx::Color axis = c.theme->colors.border;
+    gfx::Color phaseColor = text;
+    gfx::Color topColor = text;
+    gfx::Color topFill = c.theme->colors.windowBg;
+    if (sheet) {
+        text = gfx::Color{0, 0, 0, 255};
+        dim = gfx::Color{89, 89, 89, 255};
+        accent = text;
+        axis = gfx::Color{166, 166, 166, 255};
+        phaseColor = gfx::Color{0, 0, 255, 255};
+        topColor = gfx::Color{255, 0, 0, 255};
+        topFill = gfx::Color{255, 0, 0, 255};
+    }
     const float lineH = glaze::Draw::lineHeight(c);
 
     glaze::Draw::clip(c, in, innerRadius(c));
-    glaze::Draw::text(c, gfx::Rectf{in.x + 8.0f, in.y + 4.0f, in.w - 16.0f, lineH},
-                      "Sett i Stolptabell efters riktning · X åt höger, Z uppåt", dim);
+    float headerH = 4.0f + lineH;
+    if (sheet) glaze::Draw::rect(c, in, 0.0f, gfx::Color{252, 213, 180, 255});
+    if (!title_.empty()) {
+        // Rubriken i en vit ruta uppe till vänster, som Stp 379 i utskriften.
+        const glaze::Ctx bold = glaze::Draw::withFont(c, gfx::FontFamily::UI, gfx::FontStyle::Bold);
+        const float tw = glaze::Draw::measure(bold, title_).w;
+        const gfx::Rectf box{in.x + 8.0f, in.y + 8.0f, tw + 40.0f, lineH + 12.0f};
+        glaze::Draw::rect(c, box, 0.0f, gfx::Color{255, 255, 255, 255}, glaze::Pen{text, 1.0f});
+        glaze::Draw::text(bold, gfx::Rectf{box.x + 12.0f, box.y, box.w - 12.0f, box.h}, title_, text);
+        headerH = 8.0f + box.h;
+    } else {
+        glaze::Draw::text(c, gfx::Rectf{in.x + 8.0f, in.y + 4.0f, in.w - 16.0f, lineH},
+                          "Sett i Stolptabell efters riktning · X åt höger, Z uppåt", dim);
+    }
 
     const Drawing d = buildDrawing(geometry_);
     if (d.empty) {
@@ -154,7 +198,7 @@ void ClashGeometryView::draw(const glaze::Ctx& c) {
     // Skalan: hela ritningen ryms med luft, och etiketterna får plats ovanför.
     const double spanX = std::max(d.maxX - d.minX, 2.0);
     const double spanZ = std::max(d.maxZ - d.minZ, 2.0);
-    const float top = in.y + 4.0f + lineH + kMargin;
+    const float top = in.y + headerH + kMargin;
     const float bottom = in.y + in.h - kMargin - lineH;
     const float left = in.x + kMargin;
     const float right = in.x + in.w - kMargin;
@@ -172,7 +216,7 @@ void ClashGeometryView::draw(const glaze::Ctx& c) {
 
     // Axlarna genom FAS2.
     glaze::Draw::line(c, in.x, sz(0), in.x + in.w, sz(0), glaze::Pen{axis, 1.0f});
-    glaze::Draw::line(c, sx(0), in.y + lineH + 8.0f, sx(0), in.y + in.h, glaze::Pen{axis, 1.0f});
+    glaze::Draw::line(c, sx(0), in.y + headerH + 4.0f, sx(0), in.y + in.h, glaze::Pen{axis, 1.0f});
 
     for (const Segment& s : d.segments) {
         gfx::Color color = text;
@@ -191,9 +235,9 @@ void ClashGeometryView::draw(const glaze::Ctx& c) {
             const float h = kConductorSide / 2.0f;
             const gfx::Rectf box{x - h, z - h, kConductorSide, kConductorSide};
             if (dot.part == Part::TopWire)
-                glaze::Draw::circle(c, box, c.theme->colors.windowBg, glaze::Pen{text, 2.0f});
+                glaze::Draw::circle(c, box, topFill, glaze::Pen{topColor, 2.0f});
             else
-                glaze::Draw::circle(c, box, text);
+                glaze::Draw::circle(c, box, phaseColor);
         }
     }
     for (const Label& label : d.labels) {
