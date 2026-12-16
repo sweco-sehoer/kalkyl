@@ -373,4 +373,36 @@ CREATE TABLE IF NOT EXISTS clash_span (
 ) WITHOUT ROWID;
 )sql";
 
+// Steg 13 (user_version 12 -> 13): Lokal islast (arket Lokal islast i Linberäkning.xlsm), en rad per
+// beräkning. En automatisk beräkning gäller spannet mellan raderna row_a < row_b i Stolptabell efter
+// (pole_after.row_id), en per spann; den tas bort när raderna inte längre är grannar (pruneLocalIceCalcs)
+// och när Kopiera från Stolptabell före ersätter raderna. En manuell har inga rader och pekar på
+// line_calc.id utan främmande nyckel (automatiska linberäkningar återskapas med samma id); NULL = ingen
+// vald. De sju talen är användarens egna värden som kanonisk decimaltext, NULL = källan eller förvalet
+// gäller. Resultatet sparas inte. Tabellen börjar tom.
+inline constexpr std::string_view kStep13 = R"sql(
+CREATE TABLE IF NOT EXISTS local_ice_calc (
+    id             INTEGER PRIMARY KEY,
+    kind           TEXT    NOT NULL CHECK (kind IN ('automatic', 'manual')),
+    row_a          INTEGER,
+    row_b          INTEGER,
+    line_calc_id   INTEGER,
+    mode           TEXT    NOT NULL DEFAULT 'new' CHECK (mode IN ('excel', 'new')),
+    note           TEXT    NOT NULL DEFAULT '',
+    chain_length_m TEXT,
+    chain_mass_kg  TEXT,
+    min_span_m     TEXT,
+    max_span_m     TEXT,
+    step_m         TEXT,
+    ice_n_per_m    TEXT,
+    span_count     TEXT,
+    span_count_from_normal_span INTEGER NOT NULL DEFAULT 0 CHECK (span_count_from_normal_span IN (0, 1)),
+    created_utc    TEXT    NOT NULL,
+    modified_utc   TEXT    NOT NULL,
+    CHECK ((kind = 'automatic' AND row_a > 0 AND row_a < row_b AND line_calc_id IS NULL)
+        OR (kind = 'manual' AND row_a IS NULL AND row_b IS NULL AND span_count_from_normal_span = 0))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS local_ice_calc_span ON local_ice_calc(row_a, row_b);
+)sql";
+
 } // namespace kalkyl::projectdb::dev

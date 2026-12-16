@@ -164,6 +164,34 @@ private:
     glaze::Label smslSpannRubrik;
     glaze::Button smslVisaBtn;
     glaze::DataGrid smslSpannGrid;
+    glaze::TabPage lisSida;
+    glaze::Panel lisPanel;
+    glaze::Panel lisTopPanel;
+    glaze::Panel lisMidPanel;
+    glaze::Panel lisResultatPanel;
+    glaze::Label lisRubrik;
+    glaze::Dropdown lisSpannDrop;
+    glaze::Button lisLaggTillBtn;
+    glaze::Button lisNyManuellBtn;
+    glaze::Button lisKopieraBtn;
+    glaze::Button lisTaBortBtn;
+    glaze::DataGrid lisLista;
+    glaze::GroupBox lisIndataGrp;
+    glaze::Label lisLinLbl;
+    glaze::Dropdown lisLinDrop;
+    glaze::Radio lisNyRadio;
+    glaze::Radio lisExcelRadio;
+    glaze::Button lisLageInfoBtn;
+    glaze::DataGrid lisIndataGrid;
+    glaze::Button lisIslastInfoBtn;
+    glaze::Label lisAnteckningLbl;
+    glaze::TextInput lisAnteckning;
+    glaze::GroupBox lisUnderlagGrp;
+    glaze::DataGrid lisUnderlagGrid;
+    glaze::Label lisResultatRubrik;
+    glaze::Label lisStatus;
+    glaze::DataGrid lisResultatGrid;
+    glaze::Label lisInfo;
     void initializeComponent();
 #pragma endregion
 
@@ -672,6 +700,92 @@ private:
     // Sant när fliken Sammanslagning är framme.
     bool clashTabShown() const;
 
+    // ---- Fliken Lokal islast. Beräkningarna och källorna kommer ur libs/localIceCalc och projectdb.
+
+    // Rullistan med spann: skapar eller väljer spannets automatiska beräkning (Lägg till spannet).
+    void lisSpannDropChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+    void lisLaggTillBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+
+    // Ny manuell beräkning, Kopiera och Ta bort (som i listan Linberäkningar).
+    void lisNyManuellBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+    void lisKopieraBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+    void lisTaBortBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+
+    // Valet i listan ändrades: Indata, Underlag och Resultat visar den valda beräkningen.
+    void lisListaSelectionChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Linberäkningen för en manuell beräkning, läget Ny eller Excel och i-knappen vid lägena.
+    void lisLinDropChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+    void lisLageChanged(glaze::Widget* sender, glaze::ChangeArgs& e);
+    void lisLageInfoBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+
+    // Islastkartan: standardens text och en schematisk karta i LineCalcInfoDialog.
+    void lisIslastInfoBtnClicked(glaze::Widget* sender, glaze::ClickArgs& e);
+
+    // Indata: en sparad cell (Värde eller Källa), tangenter, mus och snabbmeny via SheetGrid.
+    void lisIndataGridCommitted(glaze::Widget* sender, glaze::CellChangeArgs& e);
+    void lisIndataGridKeyDown(glaze::Widget* sender, glaze::KeyArgs& e);
+    void lisIndataGridMouseUp(glaze::Widget* sender, glaze::MouseArgs& e);
+    void lisIndataGridContextMenu(glaze::Widget* sender, glaze::ContextMenuArgs& e);
+
+    // Anteckningen sparas direkt.
+    void lisAnteckningCommitted(glaze::Widget* sender, glaze::ChangeArgs& e);
+
+    // Resultattabellen är skrivskyddad: bara markering och kopiering via SheetGrid.
+    void lisResultatGridKeyDown(glaze::Widget* sender, glaze::KeyArgs& e);
+    void lisResultatGridMouseUp(glaze::Widget* sender, glaze::MouseArgs& e);
+    void lisResultatGridContextMenu(glaze::Widget* sender, glaze::ContextMenuArgs& e);
+
+    // Läser källorna en gång, räknar varje beräkning och fyller listan, spannlistan och den valda
+    // beräkningens Indata, Underlag och Resultat. Körs när fliken visas och efter varje ändring.
+    void refreshLocalIce();
+
+    // Sant när fliken Lokal islast är framme.
+    bool localIceTabShown() const;
+
+    // Väljer fliken och skapar eller väljer den automatiska beräkningen för spannet (snabbmenyn i
+    // Stolptabell efter och Lägg till spannet).
+    void showLocalIceFor(kalkyl::lineheight::SpanKey span);
+
+    // Visar islastkartan (knappen och snabbmenyn).
+    void showLocalIceMap();
+
+    // Listan med beräkningar, rullistan med spann och rullistan med linberäkningar.
+    void fillLocalIceList();
+    void fillLocalIceSpanDrop();
+    void fillLocalIceLineDrop();
+
+    // Indata, Underlag, Resultat och statusraden för den valda beräkningen, och knapparnas tillstånd.
+    void fillLocalIceDetail();
+    void fillLocalIceInputs();
+    void fillLocalIceResults();
+    void updateLocalIceButtons();
+
+    // Platsen i localIceCalcs_ för den valda beräkningen, eller -1.
+    int selectedLocalIceIndex() const;
+
+    // Sparar posten och läser om fliken. Svarar med id:t, eller 0 vid fel (som visats).
+    std::int64_t saveLocalIce(const kalkyl::localicecalc::StoredCalc& calc);
+
+    // Ändrade värden i Indata (en cell, inklistring eller Delete): varje text sätts som eget värde.
+    void applyLocalIceEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits);
+
+    // SheetGrids värd för Indata (inputs = true) eller Resultat: kopians text, cellens färg,
+    // ändringarna, snabbmenyn och statusraden.
+    class LocalIceSheetHost : public kalkyl::sheetgrid::SheetHost {
+    public:
+        LocalIceSheetHost(MainWindow& window, bool inputs) : window_(window), inputs_(inputs) {}
+        std::string copyText(int row, int column) const override;
+        std::optional<gfx::Color> baseColor(int row, int column) const override;
+        void applyEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits) override;
+        void addMenuItems(glaze::Menu& menu, const kalkyl::sheetgrid::CellRect& selection) override;
+        void showStatus(const std::string& text) override;
+
+    private:
+        MainWindow& window_;
+        bool inputs_;
+    };
+
     // Värden för SheetGrid i stolptabellen (poles = true) eller spanntabellen: kopians text, cellens
     // färg, ändringarna (applyClashPoleEdits eller applyClashSpanEdits), snabbmenyn (Hämta geometri
     // (SvK) i stolptabellen) och statusraden.
@@ -744,6 +858,23 @@ private:
     std::unique_ptr<ClashSheetHost> clashSpanHost_;                  // SheetGrids värd för spanntabellen
     std::unique_ptr<kalkyl::sheetgrid::SheetGrid> clashPoleSheet_;   // Excel-beteendet i smslStolpGrid
     std::unique_ptr<kalkyl::sheetgrid::SheetGrid> clashSpanSheet_;   // Excel-beteendet i smslSpannGrid
-    glaze::threads::Worker saveWorker_;                              // bakgrundssparningen, rivs före allt ovan
+    kalkyl::projectdb::LocalIceSources localIceSources_;             // det Lokal islast hämtar ur projektet
+    std::vector<kalkyl::localicecalc::StoredCalc> localIceCalcs_;    // beräkningarna i listans ordning
+    std::vector<kalkyl::projectdb::LocalIceEvaluation> localIceEvaluations_;  // räknade, samma ordning
+    std::vector<std::int64_t> localIceListIds_;                      // beräkningens id per rad i listan
+    std::vector<kalkyl::projectdb::LocalIceSpanChoice> localIceSpans_;  // spannen i rullistan
+    std::vector<std::int64_t> localIceLineIds_;                      // linberäkningens id per post i lisLinDrop
+    std::vector<kalkyl::localicecalc::Field> localIceFields_;        // fältet per rad i Indata (inputFields)
+    std::vector<std::vector<std::string>> localIceChoices_;          // valen i Källa per rad i Indata
+    std::vector<bool> localIceDim_;                                  // Värde visas dämpat (inte eget)
+    std::vector<int> localIceRowMarks_;                              // anmärkning per rad i Resultat: 0 ingen, 1 varning, 2 fel
+    int localIceResultSheetRows_ = -1;                               // radantalet SheetGrid i Resultat byggdes för
+    std::int64_t localIceSelected_ = 0;                              // vald beräkning (id)
+    bool localIceFilling_ = false;                                   // fliken fylls ur koden
+    std::unique_ptr<LocalIceSheetHost> localIceInputHost_;           // SheetGrids värd för Indata
+    std::unique_ptr<LocalIceSheetHost> localIceResultHost_;          // SheetGrids värd för Resultat
+    std::unique_ptr<kalkyl::sheetgrid::SheetGrid> localIceInputSheet_;   // Excel-beteendet i lisIndataGrid
+    std::unique_ptr<kalkyl::sheetgrid::SheetGrid> localIceResultSheet_;  // Excel-beteendet i lisResultatGrid
+    glaze::threads::Worker saveWorker_;                            // bakgrundssparningen, rivs före allt ovan
     glaze::threads::Worker clashWorker_;                             // sist, så att den rivs först
 };

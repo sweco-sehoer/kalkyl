@@ -6,6 +6,9 @@
 # Ikonens mellanbilder: skapas om med res/rita_ikon.ps1
 /res/ikon-*.png
 
+# Islastkartans bild: skapas om med res/rita_islastkarta.ps1
+/res/islastkarta.png
+
 # Editor och verktyg
 /.vscode/
 /.cache/

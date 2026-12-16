@@ -555,24 +555,24 @@ clashcalc::StoredSettings fullClashSettings()
     return s;
 }
 
-// SQL-frågan som räknar de tjugotvå tabellerna i schemat.
+// SQL-frågan som räknar de tjugotre tabellerna i schemat.
 const char* const kSchemaTablesSql =
     "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('project', "
     "'project_conductor', 'doc_value', 'normal_span', 'normal_span_pole', 'doc_normal_span', "
     "'line_calc', 'line_calc_case', 'doc_line_calc', 'pole_before', 'pole_after', 'auto_mode', "
     "'auto_calc', 'pole_import', 'pole_import_column', 'pole_import_row', 'pole_import_cell', "
-    "'line_height_span', 'line_height_pole', 'clash_settings', 'clash_pole', 'clash_span')";
+    "'line_height_span', 'line_height_pole', 'clash_settings', 'clash_pole', 'clash_span', 'local_ice_calc')";
 
-// Ett nytt projekt har alla tjugotvå tabellerna i schemat.
+// Ett nytt projekt har alla tjugotre tabellerna i schemat.
 void testSchemaTables()
 {
     auto created = projectdb::ProjectDb::create(join(g_share, "Tabeller.kalkyl"), "Tabeller", options());
     CHECK(created.ok());
     if (!created.ok())
         return;
-    CHECK(countIn(created.value(), kSchemaTablesSql) == 22);
+    CHECK(countIn(created.value(), kSchemaTablesSql) == 23);
     CHECK(countIn(created.value(), "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(projectdb::kSchemaVersion == 13);
 }
 
 // Skapar en projektfil med bara tabellen project, som i v0.1.0, och angiven user_version.
@@ -613,7 +613,7 @@ void testMigrateFromV010()
         CHECK(p.info().createdUtc == "2026-11-23T12:00:00Z");
         CHECK(p.info().createdWith == "Kalkyl 0.1.0");
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 22);
+        CHECK(countIn(p, kSchemaTablesSql) == 23);
         CHECK(projectdb::setDocValue(p, {"temp_max", "45", "Migrerad"}).ok());
         CHECK(publishNow(p));
         p.close();
@@ -699,7 +699,7 @@ void testDocValues()
 
 // Projektnamn och Projektnummer (gruppen Projekt i Dokumentation): nycklarna, tur och retur med
 // referens genom publicering och ny öppning, inledande nollor som text, tomt värde med referens,
-// och att båda tomma tar bort raden. Schemat är oförändrat (steg 12, 22 tabeller).
+// och att båda tomma tar bort raden. Schemat är oförändrat (steg 13, 23 tabeller).
 void testProjectKeys()
 {
     CHECK(projectdb::kProjectNameKey == "project_name");
@@ -710,8 +710,8 @@ void testProjectKeys()
     if (!created.ok())
         return;
     projectdb::ProjectDb& p = created.value();
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
-    CHECK(projectdb::kSchemaVersion == 12);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(projectdb::kSchemaVersion == 13);
     CHECK(projectdb::setDocValue(p, {std::string(projectdb::kProjectNameKey), "Luftledning åäö 379–380", "Offert åäö"}).ok());
     CHECK(projectdb::setDocValue(p, {std::string(projectdb::kProjectNumberKey), "007", "Uppdrag 1"}).ok());
     CHECK(publishNow(p));
@@ -1309,7 +1309,7 @@ void testMigrateFromV020()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 22);
+        CHECK(countIn(p, kSchemaTablesSql) == 23);
         checkV020Data(p);
 
         auto none = projectdb::lineCalcs(p);
@@ -2381,7 +2381,7 @@ void testMigrateFromV040()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 22);
+        CHECK(countIn(p, kSchemaTablesSql) == 23);
         CHECK(countIn(p, "SELECT count(*) FROM pole_import") == 0);
         {
             auto none = projectdb::lastPoleImport(p);
@@ -2475,7 +2475,7 @@ INSERT INTO auto_mode(stage, enabled, phase_from, phase_to) VALUES ('before', 0,
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
     CHECK(countIn(p, "SELECT count(*) FROM pole_import_cell") == 0);
     auto none = projectdb::lastPoleImport(p);
     CHECK(none.ok() && !none.value().has_value());
@@ -2523,7 +2523,7 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262'),
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
     checkV040Data(p, false);
     auto after = projectdb::poles(p, Stage::After);
     CHECK(after.ok() && after.value().size() == 2);
@@ -2655,7 +2655,7 @@ void testMigrateFromV030()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 22);
+        CHECK(countIn(p, kSchemaTablesSql) == 23);
         checkV030Data(p);
         auto none = projectdb::polesBefore(p);
         CHECK(none.ok() && none.value().empty());
@@ -4094,8 +4094,8 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262', '362', 
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 12);
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE row_id = position + 1") == 3);
     CHECK(countIn(p, "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'pole_after_row_id'") == 1);
     CHECK(countIn(p, "SELECT count(*) FROM line_height_span") == 0);
@@ -4169,8 +4169,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (3, '265.9');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 12);
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_after') WHERE name = 'coord_z_fas2'") == 1);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_before') WHERE name = 'coord_z_fas2'") == 0);
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NULL") == 3);
@@ -4739,8 +4739,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (3, '265.9');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 12);
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
     CHECK(countIn(p, "SELECT count(*) FROM clash_settings") == 0);
     CHECK(countIn(p, "SELECT count(*) FROM clash_pole") == 0);
     auto defaults = projectdb::clashSettings(p);
@@ -4825,8 +4825,8 @@ VALUES (1, 'suspension', 'B2', '-12', '0', '12', '0', '-6.85', '5', '6.85', '5',
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 12);
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_settings') "
                      "WHERE name IN ('holder_m', 'holder_kg', 'same_swing')") == 0);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_pole') "
@@ -4921,8 +4921,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (1, '273.29');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 12);
-    CHECK(countIn(p, kSchemaTablesSql) == 22);
+    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_pole') "
                      "WHERE name IN ('av1_m', 'av2_m', 'av3_m', 'top_av_m', 'top_av_fas2')") == 5);
     CHECK(countIn(p, "SELECT count(*) FROM clash_span") == 0);
@@ -5025,6 +5025,730 @@ void testClashSpans()
     CHECK(spansOf().size() == 1);
     CHECK(projectdb::copyBeforeToAfter(p).ok());
     CHECK(spansOf().empty());
+}
+
+// ---- Lokal islast ----
+
+// Indexet för islasten i Effective::fields (kInputFields-ordning: kedjans längd och vikt, minsta och
+// största isspann, intervall, islast, antal spann).
+constexpr std::size_t kIceField = 5;
+constexpr std::size_t kSpanCountField = 6;
+
+// En manuell beräkning med alla sju egna värden som arkets exempel (G3-G9, islasten 20 N/m).
+localicecalc::StoredCalc manualIce(std::optional<std::int64_t> lineCalcId)
+{
+    localicecalc::StoredCalc c;
+    c.kind = localicecalc::Kind::Manual;
+    c.lineCalcId = lineCalcId;
+    c.mode = linecalc::CalcMode::Excel;
+    c.note = "Manuell åäö";
+    c.own = {"3.6", "50", "165", "225", "5", "20", "11"};
+    return c;
+}
+
+// En automatisk beräkning för spannet mellan raderna a och b, med tomma egna värden.
+localicecalc::StoredCalc autoIce(std::int64_t a, std::int64_t b)
+{
+    localicecalc::StoredCalc c;
+    c.kind = localicecalc::Kind::Automatic;
+    c.rowA = a;
+    c.rowB = b;
+    return c;
+}
+
+// Beräkningarna som de ligger i projektet, i listans ordning.
+std::vector<localicecalc::StoredCalc> iceCalcsOf(projectdb::ProjectDb& p)
+{
+    auto s = projectdb::localIceCalcs(p);
+    CHECK(s.ok());
+    return s.ok() ? s.value() : std::vector<localicecalc::StoredCalc>{};
+}
+
+// Sparar och svarar med id:t, eller 0 när det misslyckades.
+std::int64_t saveIce(projectdb::ProjectDb& p, const localicecalc::StoredCalc& calc)
+{
+    auto id = projectdb::saveLocalIceCalc(p, calc);
+    CHECK(id.ok());
+    return id.ok() ? id.value() : 0;
+}
+
+// En beräkning utan tiderna, så att den går att jämföra med den som sparades.
+localicecalc::StoredCalc withoutTimes(localicecalc::StoredCalc c)
+{
+    c.createdUtc.clear();
+    c.modifiedUtc.clear();
+    return c;
+}
+
+// Lokal islast: tur och retur för båda slagen, ordningen (automatiska i tabellens ordning, sedan
+// manuella), läget, NULL och tom text, flaggan för normalspannet, Invalid och NotFound utan ändring,
+// borttagningen och skrivskyddet.
+void testLocalIceCalcs()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Lokal islast", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+    CHECK(iceCalcsOf(p).empty());
+    CHECK(projectdb::localIceCalc(p, 1).ok() && !projectdb::localIceCalc(p, 1).value().has_value());
+    CHECK(projectdb::setPoles(p, Stage::After, twelveRows()).ok());
+
+    // Den manuella först, sedan de automatiska i omvänd tabellordning: listan ger ändå de automatiska
+    // i tabellens ordning och sist den manuella.
+    localicecalc::StoredCalc manual = manualIce(99);
+    manual.id = saveIce(p, manual);
+    CHECK(manual.id > 0);
+    localicecalc::StoredCalc later = autoIce(4, 5);
+    later.id = saveIce(p, later);
+    localicecalc::StoredCalc earlier = autoIce(2, 3);
+    earlier.mode = linecalc::CalcMode::Excel;
+    earlier.note = "Spann åäö";
+    earlier.own.minSpanM = "187.3";
+    earlier.id = saveIce(p, earlier);
+    const std::vector<localicecalc::StoredCalc> all = iceCalcsOf(p);
+    CHECK(all.size() == 3);
+    if (all.size() != 3)
+        return;
+    CHECK(withoutTimes(all[0]) == earlier && withoutTimes(all[1]) == later && withoutTimes(all[2]) == manual);
+    CHECK(!all[0].createdUtc.empty() && all[0].createdUtc == all[0].modifiedUtc);
+    // Ett manuellt spann pekar på en linberäkning utan främmande nyckel, och tomma texter är NULL.
+    CHECK(all[2].lineCalcId == std::optional<std::int64_t>(99));
+    CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc WHERE kind = 'automatic' AND chain_length_m IS NULL "
+                     "AND ice_n_per_m IS NULL AND span_count IS NULL AND row_a IS NOT NULL AND line_calc_id IS NULL") == 2);
+    CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc WHERE kind = 'manual' AND row_a IS NULL AND row_b IS NULL") == 1);
+    auto one = projectdb::localIceCalc(p, earlier.id);
+    CHECK(one.ok() && one.value().has_value() && withoutTimes(*one.value()) == earlier);
+
+    // Ändra: läget, flaggan, texterna och anteckningen. Tiden för skapandet står kvar.
+    localicecalc::StoredCalc changed = later;
+    changed.mode = linecalc::CalcMode::Excel;
+    changed.note = "Ändrad";
+    changed.spanCountFromNormalSpan = true;
+    changed.own.iceNPerM = "25.5";
+    CHECK(saveIce(p, changed) == changed.id);
+    const std::vector<localicecalc::StoredCalc> after = iceCalcsOf(p);
+    CHECK(after.size() == 3 && withoutTimes(after[1]) == changed && after[1].createdUtc == all[1].createdUtc);
+    CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc WHERE span_count_from_normal_span = 1") == 1);
+    changed.spanCountFromNormalSpan = false;
+    changed.own.iceNPerM.clear();
+    CHECK(saveIce(p, changed) == changed.id);
+    CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc WHERE id = " + std::to_string(changed.id) +
+                         " AND ice_n_per_m IS NULL AND span_count_from_normal_span = 0 AND mode = 'excel'") == 1);
+
+    // Invalid och NotFound ändrar inget och räknar inte upp revisionen.
+    const std::uint64_t revision = p.revision();
+    const auto code = [&](const localicecalc::StoredCalc& c) -> std::optional<ErrorCode> {
+        auto r = projectdb::saveLocalIceCalc(p, c);
+        if (r.ok())
+            return std::nullopt;
+        return r.error().code;
+    };
+    auto duplicate = projectdb::saveLocalIceCalc(p, autoIce(4, 5));
+    CHECK(!duplicate.ok() && duplicate.error().code == ErrorCode::Invalid &&
+          duplicate.error().message == "Spannet har redan en Lokal islast.");
+    auto notNeighbours = projectdb::saveLocalIceCalc(p, autoIce(4, 6));
+    CHECK(!notNeighbours.ok() && notNeighbours.error().code == ErrorCode::NotFound &&
+          notNeighbours.error().message == "Spannet finns inte längre i Stolptabell efter.");
+    CHECK(code(autoIce(9, 99)) == ErrorCode::NotFound);
+    CHECK(code(autoIce(5, 4)) == ErrorCode::Invalid);
+    CHECK(code(autoIce(0, 4)) == ErrorCode::Invalid);
+    localicecalc::StoredCalc wrong = autoIce(8, 9);
+    wrong.lineCalcId = 1;
+    CHECK(code(wrong) == ErrorCode::Invalid);
+    wrong = manualIce(std::nullopt);
+    wrong.rowA = 1;
+    wrong.rowB = 2;
+    CHECK(code(wrong) == ErrorCode::Invalid);
+    wrong = manualIce(std::nullopt);
+    wrong.spanCountFromNormalSpan = true;
+    CHECK(code(wrong) == ErrorCode::Invalid);
+    for (const char* bad : {"abc", "-1", "1,5x", "1e5"}) {
+        wrong = manualIce(std::nullopt);
+        wrong.own.iceNPerM = bad;
+        CHECK(code(wrong) == ErrorCode::Invalid);
+    }
+    wrong = manualIce(std::nullopt);
+    wrong.own.spanCount = "2.5";
+    CHECK(code(wrong) == ErrorCode::Invalid);
+    wrong = manualIce(std::nullopt);
+    wrong.id = 4711;
+    CHECK(code(wrong) == ErrorCode::NotFound);
+    wrong = manual;
+    wrong.kind = localicecalc::Kind::Automatic;
+    wrong.rowA = 8;
+    wrong.rowB = 9;
+    wrong.lineCalcId.reset();
+    CHECK(code(wrong) == ErrorCode::Invalid);
+    CHECK(p.revision() == revision);
+    CHECK(iceCalcsOf(p).size() == 3);
+
+    // Ta bort: ett saknat id är inget fel.
+    CHECK(projectdb::removeLocalIceCalc(p, earlier.id).ok());
+    CHECK(projectdb::removeLocalIceCalc(p, earlier.id).ok());
+    CHECK(projectdb::removeLocalIceCalc(p, 4711).ok());
+    CHECK(iceCalcsOf(p).size() == 2);
+    CHECK(publishNow(p));
+    const std::string path = p.path();
+    p.close();
+
+    // Skrivskyddat: AccessDenied för spara och ta bort, och läsningarna fungerar.
+    auto readOnly = projectdb::ProjectDb::open(path, options(projectdb::Access::ReadOnly));
+    CHECK(readOnly.ok());
+    if (!readOnly.ok())
+        return;
+    CHECK(iceCalcsOf(readOnly.value()).size() == 2);
+    CHECK(projectdb::saveLocalIceCalc(readOnly.value(), autoIce(6, 7)).error().code == ErrorCode::AccessDenied);
+    CHECK(projectdb::saveLocalIceCalc(readOnly.value(), changed).error().code == ErrorCode::AccessDenied);
+    CHECK(projectdb::removeLocalIceCalc(readOnly.value(), manual.id).error().code == ErrorCode::AccessDenied);
+    CHECK(iceCalcsOf(readOnly.value()).size() == 2);
+}
+
+// Automatiska beräkningar följer raderna i Stolptabell efter: en borttagen rad tar spannet, en rad
+// infogad mellan två rader tar spannet mellan dem, ändrade tal och Stolpnr behåller beräkningen, och
+// kopieringen från före tar alla automatiska men lämnar de manuella. Nyckeln är radernas id, så ett
+// spann med en infogad rad får etiketten i tabellens ordning.
+void testLocalIceFollowsRows()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Lokal islast följer raderna", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+    std::vector<poletable::PoleRow> eight = twelveRows();
+    eight.resize(8);
+    CHECK(projectdb::setPoles(p, Stage::After, eight).ok());
+    const auto idsOf = [&]() {
+        std::vector<std::pair<std::int64_t, std::int64_t>> spans;
+        for (const localicecalc::StoredCalc& c : iceCalcsOf(p))
+            if (c.kind == localicecalc::Kind::Automatic)
+                spans.emplace_back(c.rowA, c.rowB);
+        return spans;
+    };
+    using Spans = std::vector<std::pair<std::int64_t, std::int64_t>>;
+    saveIce(p, autoIce(4, 5));
+    saveIce(p, autoIce(6, 7));
+    saveIce(p, manualIce(std::nullopt));
+    CHECK((idsOf() == Spans{{4, 5}, {6, 7}}));
+
+    // Ändrade tal och Stolpnr behåller beräkningarna.
+    std::vector<poletable::PoleRow> rows = afterRows(p);
+    rows[3].av = "301";
+    rows[3].pole = "ST0999";
+    rows[6].pole = "ST0998";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK((idsOf() == Spans{{4, 5}, {6, 7}}));
+
+    // En borttagen rad (id 5) tar spannet 4-5, och 6-7 står kvar.
+    rows = afterRows(p);
+    rows.erase(std::remove_if(rows.begin(), rows.end(), [](const poletable::PoleRow& r) { return r.id == 5; }),
+               rows.end());
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK((idsOf() == Spans{{6, 7}}));
+
+    // En rad infogad mellan 6 och 7 tar spannet 6-7. Spannet 7-9 går att välja och har etiketten i
+    // tabellens ordning, eftersom den infogade raden har ett högre id än raden efter.
+    rows = afterRows(p);
+    poletable::PoleRow inserted;
+    inserted.pole = "ST0379A";
+    rows.insert(std::find_if(rows.begin(), rows.end(), [](const poletable::PoleRow& r) { return r.id == 7; }),
+                inserted);
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    CHECK(idsOf().empty());
+    const std::vector<poletable::PoleRow> withInserted = afterRows(p);
+    std::int64_t insertedId = 0;
+    for (const poletable::PoleRow& r : withInserted)
+        if (r.pole == "ST0379A")
+            insertedId = r.id;
+    CHECK(insertedId > 8);
+    const std::vector<projectdb::LocalIceSpanChoice> choices = projectdb::localIceSpanChoices(withInserted);
+    CHECK(choices.size() == 7);
+    const lineheight::SpanKey key = lineheight::spanKey(7, insertedId);
+    const auto at = std::find_if(choices.begin(), choices.end(),
+                                 [&](const projectdb::LocalIceSpanChoice& c) { return c.key == key; });
+    CHECK(at != choices.end());
+    if (at != choices.end())
+        CHECK(at->label == "ST0379A–ST0998" && !at->spanM);
+    CHECK(saveIce(p, autoIce(7, insertedId)) > 0);
+    auto sources = projectdb::localIceSources(p);
+    CHECK(sources.ok());
+    if (sources.ok()) {
+        const std::vector<localicecalc::StoredCalc> calcs = iceCalcsOf(p);
+        const projectdb::LocalIceEvaluation ev = projectdb::evaluateLocalIce(sources.value(), calcs.front());
+        CHECK(ev.linked.spanLabel == "ST0379A–ST0998");
+    }
+
+    // Kopieringen från före tar alla automatiska och lämnar den manuella.
+    CHECK(projectdb::setPolesBefore(p, twelveRows()).ok());
+    CHECK(!idsOf().empty());
+    CHECK(projectdb::copyBeforeToAfter(p).ok());
+    CHECK(idsOf().empty());
+    CHECK(iceCalcsOf(p).size() == 1 && iceCalcsOf(p)[0].kind == localicecalc::Kind::Manual);
+    CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc") == 1);
+}
+
+// Länken från en manuell beräkning till en linberäkning nollas när linberäkningen tas bort, och en
+// automatisk linberäkning som återskapas med samma id i samma transaktion behåller länken.
+void testLocalIceLinks()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Lokal islast länkar", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+
+    // removeLineCalc nollar länken, och en länk till en annan linberäkning står kvar.
+    auto first = projectdb::saveLineCalc(p, manualCalc(t1Input(linecalc::CalcMode::New)));
+    auto second = projectdb::saveLineCalc(p, manualCalc(t1Input(linecalc::CalcMode::Excel)));
+    CHECK(first.ok() && second.ok());
+    if (!first.ok() || !second.ok())
+        return;
+    const std::int64_t toFirst = saveIce(p, manualIce(first.value()));
+    const std::int64_t toSecond = saveIce(p, manualIce(second.value()));
+    CHECK(projectdb::removeLineCalc(p, first.value()).ok());
+    const auto linkOf = [&](std::int64_t id) {
+        auto c = projectdb::localIceCalc(p, id);
+        CHECK(c.ok() && c.value().has_value());
+        return c.ok() && c.value() ? c.value()->lineCalcId : std::optional<std::int64_t>{};
+    };
+    CHECK(!linkOf(toFirst));
+    CHECK(linkOf(toSecond) == std::optional<std::int64_t>(second.value()));
+
+    // En automatisk linberäkning: länken nollas när läget stängs av och linberäkningen tas bort, och
+    // länken blir inte tillbaka när läget slås på igen.
+    CHECK(projectdb::setPoles(p, Stage::After, twelveRows()).ok());
+    projectdb::AutoSettings settings;
+    settings.enabled = true;
+    settings.ranges[0] = {"ST0374", "ST0385"};
+    CHECK(projectdb::setAutoSettings(p, Stage::After, settings).ok());
+    std::int64_t autoLine = 0;
+    auto calcs = projectdb::lineCalcs(p);
+    CHECK(calcs.ok());
+    if (calcs.ok())
+        for (const projectdb::LineCalc& lc : calcs.value())
+            if (lc.automatic && lc.automatic->stage == Stage::After && lc.automatic->wire == Wire::Phase)
+                autoLine = lc.id;
+    CHECK(autoLine > 0);
+    const std::int64_t toAuto = saveIce(p, manualIce(autoLine));
+    CHECK(linkOf(toAuto) == std::optional<std::int64_t>(autoLine));
+    CHECK(projectdb::setAutoSettings(p, Stage::After, {}).ok());
+    CHECK(countIn(p, "SELECT count(*) FROM line_calc WHERE id = " + std::to_string(autoLine)) == 0);
+    CHECK(!linkOf(toAuto));
+    CHECK(projectdb::setAutoSettings(p, Stage::After, settings).ok());
+    CHECK(countIn(p, "SELECT count(*) FROM line_calc WHERE id = " + std::to_string(autoLine)) == 1);
+    CHECK(!linkOf(toAuto));
+
+    // Återskapas linberäkningen med samma id i synkningen (raden saknas men id:t är reserverat) behåller
+    // länken sitt id. Raden tas bort direkt i filen för att efterlikna det läget.
+    localicecalc::StoredCalc linked = manualIce(autoLine);
+    const std::int64_t toRebuilt = saveIce(p, linked);
+    CHECK(p.local().exec("DELETE FROM line_calc WHERE id = " + std::to_string(autoLine)).ok());
+    CHECK(projectdb::setAutoSettings(p, Stage::After, settings).ok());
+    CHECK(countIn(p, "SELECT count(*) FROM line_calc WHERE id = " + std::to_string(autoLine)) == 1);
+    CHECK(linkOf(toRebuilt) == std::optional<std::int64_t>(autoLine));
+}
+
+// Facit A (planen 12.1): arkets 13 sparade rader som visade texter och oavrundade tal, i läget Excel.
+struct IceFacit {
+    double spanM;
+    const char* force;
+    const char* sag;
+    const char* mall;
+    double deltay0;
+    double tension;
+    double sagRaw;
+    double mallRaw;
+};
+const IceFacit kIceFacit[] = {
+    {165, "213", "5,17", "759", 213.56873259475438, 20397.271327927985, 5.172107254147934, 759.9055653477221},
+    {170, "234", "5,45", "755", 234.39062380937756, 20517.89871806273, 5.458039419085976, 755.4379818804122},
+    {175, "256", "5,74", "750", 256.45032268855783, 20641.039178825275, 5.749316881377766, 750.9311845064836},
+    {180, "279", "6,04", "746", 279.6718575482208, 20769.205780843433, 6.045007273017709, 746.2971941997172},
+    {185, "304", "6,34", "741", 304.1486627555031, 20899.885453489405, 6.345579036551978, 741.6308589103845},
+    {190, "329", "6,64", "736", 329.56599119110905, 21040.617408646598, 6.6484503416954635, 736.6703979717968},
+    {195, "356", "6,95", "731", 356.32677820457565, 21181.349363803798, 6.956444203304482, 731.7758530760798},
+    {200, "384", "7,26", "726", 384.2090555013077, 21327.107460216605, 7.267746003021536, 726.7746003021535},
+    {205, "413", "7,58", "721", 413.18811406853774, 21477.891697885032, 7.582069846084373, 721.6723232441997},
+    {210, "443", "7,89", "716", 443.23474451329895, 21633.702076809073, 7.8991334628384395, 716.474690506888},
+    {215, "474", "8,21", "711", 474.31528531040453, 21794.53859698873, 8.218658734291747, 711.1873431512598},
+    {220, "506", "8,54", "705", 506.5532588910846, 21957.888187796183, 8.541349623240958, 705.8966630777653},
+    {225, "539", "8,86", "700", 539.764270070788, 22126.26391985926, 8.866018940681958, 700.5249533378337},
+};
+
+// Läget Ny mot prototypen (planen 12.2): F, b och mallnumret per isspannslängd.
+struct IceNewFacit {
+    double spanM;
+    double force;
+    double sag;
+    double mall;
+};
+const IceNewFacit kIceNewFacit[] = {
+    {165, 213.513280, 5.171623, 759.834449}, {170, 234.404072, 5.458153, 755.453637},
+    {175, 256.459322, 5.749390, 750.940717}, {180, 279.679575, 6.045068, 746.304652},
+    {185, 304.062436, 6.344927, 741.554671}, {190, 329.602777, 6.648719, 736.700185},
+    {195, 356.292950, 6.956205, 731.750698}, {200, 384.123022, 7.267157, 726.715728},
+    {205, 413.080992, 7.581360, 721.604737}, {210, 443.153025, 7.898608, 716.427064},
+    {215, 474.323665, 8.218711, 711.191863}, {220, 506.576053, 8.541488, 705.908058},
+    {225, 539.892124, 8.866770, 700.584300},
+};
+
+// 241 mm² FeAl ATLE, linan i arket Lokal islast (planen 12.1).
+conductor::Conductor atle()
+{
+    conductor::Conductor c;
+    c.name = "241 mm² FeAl ATLE";
+    c.type = "FeAl ATLE";
+    c.areaMm2 = 241;
+    c.diameterMm = 20.1;
+    c.eInitialMpa = 91000;
+    c.ePermanentMpa = 105000;
+    c.eInitialLimitMpa = 170;
+    c.eivConstant = 75;
+    c.alphaE6PerC = 15;
+    c.creepStrainPermille = 0.2;
+    c.creepTempC = 13;
+    c.weightNPerM = 11;
+    c.breakingLoadKn = 123;
+    return c;
+}
+
+// Sant när upplysningarna har en med texten.
+bool hasIssueText(const projectdb::LocalIceEvaluation& ev, const std::string& text)
+{
+    return std::any_of(ev.calculation.issues.begin(), ev.calculation.issues.end(),
+                       [&](const localicecalc::Issue& i) { return i.message == text; });
+}
+
+// Skriver upplysningarna när ett test väntade sig inga.
+void printIssues(const projectdb::LocalIceEvaluation& ev)
+{
+    for (const localicecalc::Issue& i : ev.calculation.issues)
+        std::cerr << "  upplysning " << static_cast<int>(i.kind) << " rad " << i.row << ": " << i.message << std::endl;
+}
+
+// Facit A genom ett helt projekt (planen 12.4): faslinan ATLE med σ₀ 90 och aₙ 265 ur tolv rader i
+// automatiskt läge, kedjan 3,6 m och 50 kg ur Sammanslagningen och Lokal islast 20 N/m ur Dokumentation.
+// Den automatiska räknar bara spannets längd och bortser från egna isspann. En manuell beräkning på
+// samma linberäkning ger arkets 13 rader i läget Excel och prototypens i läget Ny, och islasten följer
+// ByggPM, det egna värdet och förvalet. Sist provas koordinaterna, ett spann utanför normalspannet
+// och en saknad linberäkning.
+void testLocalIceEvaluate()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Lokal islast räknad", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+    CHECK(projectdb::setDocConductor(p, projectdb::kPhaseConductorKey, atle()).ok());
+    CHECK(projectdb::setDocValue(p, {"tension_phase", "90", ""}).ok());
+    CHECK(projectdb::setDocValue(p, {"temp_min", "-50", ""}).ok());
+    CHECK(projectdb::setDocValue(p, {"temp_max", "50", ""}).ok());
+    CHECK(projectdb::setDocValue(p, {std::string(projectdb::kLocalIceDocKey), "20", ""}).ok());
+    std::vector<poletable::PoleRow> rows = twelveRows();
+    for (poletable::PoleRow& row : rows)
+        row.spanM = "265";
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    projectdb::AutoSettings settings;
+    settings.enabled = true;
+    settings.ranges[0] = {"ST0374", "ST0385"};
+    CHECK(projectdb::setAutoSettings(p, Stage::After, settings).ok());
+    // Kedjan 3,6 m och 50 kg i alla faser på raderna 6 och 7, som är ST0379 och ST0380.
+    for (const std::int64_t row : {6, 7}) {
+        clashcalc::StoredPole chain;
+        chain.rowId = row;
+        chain.chainLengthM = {"3.6", "3.6", "3.6"};
+        chain.chainWeightKg = {"50", "50", "50"};
+        CHECK(projectdb::setClashPole(p, chain).ok());
+    }
+
+    localicecalc::StoredCalc calc = autoIce(6, 7);
+    calc.mode = linecalc::CalcMode::Excel;
+    calc.own.minSpanM = "165";
+    calc.own.maxSpanM = "225";
+    calc.id = saveIce(p, calc);
+    const auto evaluate = [&](const localicecalc::StoredCalc& c) {
+        auto s = projectdb::localIceSources(p);
+        CHECK(s.ok());
+        return s.ok() ? projectdb::evaluateLocalIce(s.value(), c) : projectdb::LocalIceEvaluation{};
+    };
+
+    // Den automatiska: faslinans automatiska beräkning, kedjan ur Sammanslagningen, islasten ur ByggPM
+    // och en rad med spannets längd. Egna isspann och eget intervall gäller inte i en automatisk.
+    projectdb::LocalIceEvaluation ev = evaluate(calc);
+    CHECK(ev.lineCalc && ev.lineCalc->automatic);
+    CHECK(ev.basis && relClose(ev.basis->case11ForceN, 19000.004058867245, 1e-12));
+    CHECK(ev.linked.spanLabel == "ST0379–ST0380" && ev.linked.spanM && *ev.linked.spanM == 265);
+    CHECK(ev.linked.byggPmIceText == "20" && localicecalc::hasByggPmIce(calc.kind, ev.linked));
+    CHECK(ev.linked.normalSpanCount == std::optional<int>(11) && ev.linked.spanInNormalSpan);
+    CHECK(ev.effective.fields[0].text == "3.6" && ev.effective.fields[0].source == localicecalc::Source::Clash);
+    CHECK(ev.effective.fields[1].text == "50");
+    CHECK(ev.effective.fields[2].text == "265" && ev.effective.fields[2].source == localicecalc::Source::Span);
+    CHECK(ev.effective.fields[3].text == "265" && ev.effective.fields[3].source == localicecalc::Source::Span);
+    CHECK(ev.effective.fields[4].text == "5" && ev.effective.fields[4].source == localicecalc::Source::Default);
+    CHECK(ev.effective.fields[kIceField].text == "20" &&
+          ev.effective.fields[kIceField].source == localicecalc::Source::ByggPm);
+    CHECK(ev.effective.fields[kSpanCountField].text == "11");
+    CHECK(ev.calculation.result && ev.calculation.result->rows.size() == 1 &&
+          ev.calculation.result->rows[0].spanM == 265);
+    CHECK(ev.calculation.issues.empty());
+
+    // Läget Excel: arkets 13 rader med en manuell beräkning på faslinans automatiska linberäkning.
+    localicecalc::StoredCalc sheet = manualIce(ev.lineCalc ? std::optional<std::int64_t>(ev.lineCalc->id) : std::nullopt);
+    ev = evaluate(sheet);
+    CHECK(ev.calculation.result.has_value());
+    if (!ev.calculation.result) {
+        printIssues(ev);
+        return;
+    }
+    CHECK(ev.calculation.issues.empty());
+    if (!ev.calculation.issues.empty())
+        printIssues(ev);
+    const localicecalc::Result& excel = *ev.calculation.result;
+    CHECK(excel.mode == linecalc::CalcMode::Excel && excel.rows.size() == 13);
+    CHECK(relClose(excel.h0N, 19000.004058867245, 1e-12));
+    for (std::size_t i = 0; i < excel.rows.size() && i < 13; ++i) {
+        const localicecalc::Row& r = excel.rows[i];
+        const IceFacit& f = kIceFacit[i];
+        CHECK(r.spanM == f.spanM && r.computed);
+        CHECK(localicecalc::forceText(r, excel.mode) == f.force);
+        CHECK(localicecalc::sagText(r, excel.mode) == f.sag);
+        CHECK(localicecalc::mallText(r, excel.mode) == f.mall);
+        CHECK(relClose(r.forceN, f.deltay0, 1e-12) && relClose(r.tensionN, f.tension, 1e-12));
+        CHECK(relClose(r.sagM, f.sagRaw, 1e-12) && relClose(r.mall, f.mallRaw, 1e-12));
+    }
+
+    // Läget Ny: H0 är linkraften i lastfall 11 ur linberäkningen räknad i läget Ny, bit för bit, och
+    // raderna är bitlika med biblioteket och ligger nära prototypen.
+    sheet.mode = linecalc::CalcMode::New;
+    ev = evaluate(sheet);
+    CHECK(ev.calculation.result.has_value() && ev.basis && ev.lineInput);
+    if (!ev.calculation.result || !ev.basis || !ev.lineInput) {
+        printIssues(ev);
+        return;
+    }
+    const localicecalc::Result& fresh = *ev.calculation.result;
+    const linecalc::LineCalculation line = linecalc::calculateLine(*ev.lineInput);
+    CHECK(line.result && line.result->cases[10].forceN == fresh.h0N && ev.basis->case11ForceN == fresh.h0N);
+    CHECK(relClose(fresh.h0N, 19000.004058867245, 1e-5));
+    if (!relClose(fresh.h0N, 19000.004058867245, 1e-5))
+        std::cerr << "  H0 i läget Ny avviker mer än 1e-5: " << fresh.h0N << std::endl;
+    const localicecalc::Calculation same =
+        localicecalc::calculateLocalIce(*ev.basis, localicecalc::textOf(ev.effective), linecalc::CalcMode::New);
+    CHECK(same.result && same.result->rows.size() == fresh.rows.size());
+    CHECK(fresh.rows.size() == 13);
+    for (std::size_t i = 0; i < fresh.rows.size() && i < 13; ++i) {
+        const localicecalc::Row& r = fresh.rows[i];
+        const IceNewFacit& f = kIceNewFacit[i];
+        CHECK(r.spanM == f.spanM && r.computed);
+        CHECK(std::fabs(r.forceN - f.force) <= 0.01 && std::fabs(r.sagM - f.sag) <= 1e-4 &&
+              std::fabs(r.mall - f.mall) <= 0.01);
+        if (same.result && i < same.result->rows.size())
+            CHECK(r.forceN == same.result->rows[i].forceN && r.tensionN == same.result->rows[i].tensionN &&
+                  r.sagM == same.result->rows[i].sagM && r.mall == same.result->rows[i].mall);
+    }
+    CHECK(ev.calculation.issues.empty());
+
+    // Islasten: egen islast går före ByggPM, tom egen text ger ByggPM igen, ett borttaget värde ger
+    // förvalet och ett ogiltigt värde ger Missing utan resultat.
+    calc.own.iceNPerM = "30";
+    ev = evaluate(calc);
+    CHECK(ev.effective.fields[kIceField].text == "30" &&
+          ev.effective.fields[kIceField].source == localicecalc::Source::Preset);
+    calc.own.iceNPerM.clear();
+    ev = evaluate(calc);
+    CHECK(ev.effective.fields[kIceField].text == "20" &&
+          ev.effective.fields[kIceField].source == localicecalc::Source::ByggPm);
+    CHECK(projectdb::setDocValue(p, {std::string(projectdb::kLocalIceDocKey), "", ""}).ok());
+    ev = evaluate(calc);
+    CHECK(ev.linked.byggPmIceText.empty() && !localicecalc::hasByggPmIce(calc.kind, ev.linked));
+    CHECK(ev.effective.fields[kIceField].text == "10" &&
+          ev.effective.fields[kIceField].source == localicecalc::Source::Default);
+    CHECK(ev.calculation.result.has_value());
+    CHECK(projectdb::setDocValue(p, {std::string(projectdb::kLocalIceDocKey), "-5", ""}).ok());
+    ev = evaluate(calc);
+    CHECK(!ev.calculation.result.has_value());
+    CHECK(hasIssueText(ev, "Lokal islast i Dokumentation är inget giltigt tal. Rätta värdet där eller välj en islast här."));
+    calc.own.iceNPerM = "20";
+    ev = evaluate(calc);
+    CHECK(ev.calculation.result.has_value());
+    CHECK(!hasIssueText(ev, "Lokal islast i Dokumentation är inget giltigt tal. Rätta värdet där eller välj en islast här."));
+    calc.own.iceNPerM.clear();
+    CHECK(projectdb::setDocValue(p, {std::string(projectdb::kLocalIceDocKey), "20", ""}).ok());
+
+    // En manuell beräkning med samma linberäkning använder aldrig ByggPM-värdet.
+    localicecalc::StoredCalc manual = manualIce(ev.lineCalc ? std::optional<std::int64_t>(ev.lineCalc->id) : std::nullopt);
+    manual.own.iceNPerM.clear();
+    manual.mode = linecalc::CalcMode::New;
+    ev = evaluate(manual);
+    CHECK(ev.linked.byggPmIceText.empty() && !localicecalc::hasByggPmIce(manual.kind, ev.linked));
+    CHECK(ev.effective.fields[kIceField].text == "10" &&
+          ev.effective.fields[kIceField].source == localicecalc::Source::Default);
+    CHECK(ev.calculation.result && ev.calculation.result->rows.size() == 13);
+    manual.lineCalcId.reset();
+    ev = evaluate(manual);
+    CHECK(!ev.calculation.result && hasIssueText(ev, "Välj en linberäkning."));
+    manual.lineCalcId = 4711;
+    ev = evaluate(manual);
+    CHECK(!ev.calculation.result && hasIssueText(ev, "Linberäkningen finns inte längre. Välj en annan."));
+
+    // N = Normalspannet ger 11, och raden har spannets längd.
+    calc.spanCountFromNormalSpan = true;
+    ev = evaluate(calc);
+    CHECK(ev.effective.fields[kSpanCountField].text == "11" &&
+          ev.effective.fields[kSpanCountField].source == localicecalc::Source::NormalSpan);
+    CHECK(ev.calculation.result && ev.calculation.result->rows.size() == 1 &&
+          ev.calculation.result->rows[0].spanM == 265);
+    calc.spanCountFromNormalSpan = false;
+
+    // Spannets längd ur koordinaterna när Spannlängd föreg. är tom.
+    rows = afterRows(p);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        rows[i].spanM.clear();
+        rows[i].north = std::to_string(6500000 + 265 * static_cast<int>(i)) + ".00";
+        rows[i].east = "150000.00";
+    }
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    ev = evaluate(calc);
+    CHECK(ev.linked.spanM && std::fabs(*ev.linked.spanM - 265) < 1e-9);
+    CHECK(ev.calculation.result && ev.calculation.result->rows.size() == 1);
+
+    // Ett spann utanför faslinans normalspann (ST0374–ST0380) räknas ändå, med en varning.
+    settings.ranges[0] = {"ST0374", "ST0380"};
+    CHECK(projectdb::setAutoSettings(p, Stage::After, settings).ok());
+    localicecalc::StoredCalc outside = autoIce(9, 10);
+    outside.mode = linecalc::CalcMode::New;
+    outside.own.chainLengthM = "3.6";
+    outside.own.chainMassKg = "50";
+    ev = evaluate(outside);
+    CHECK(!ev.linked.spanInNormalSpan && ev.linked.normalSpanLabel == "ST0374–ST0380");
+    CHECK(ev.calculation.result.has_value());
+    CHECK(std::any_of(ev.calculation.issues.begin(), ev.calculation.issues.end(), [](const localicecalc::Issue& i) {
+        return i.kind == localicecalc::IssueKind::Warning &&
+               i.message == "Spannet ligger inte i faslinans normalspann (ST0374–ST0380).";
+    }));
+
+    // Utan automatiskt läge visar Dokumentation ingen linberäkning för faslinan efter ombyggnad.
+    CHECK(projectdb::setAutoSettings(p, Stage::After, {}).ok());
+    ev = evaluate(calc);
+    CHECK(!ev.lineCalc && !ev.basis && !ev.calculation.result);
+    CHECK(hasIssueText(ev, "Dokumentation visar ingen linberäkning för faslinan efter ombyggnad."));
+    CHECK(ev.linked.normalSpanCount == std::nullopt &&
+          ev.linked.normalSpanIssue == "Dokumentation visar inget normalspann för faslinan efter ombyggnad.");
+}
+
+// Ett projekt med steg 12 (user_version 12, som i commit 92c4292 med sammanslagning och linhöjder)
+// migreras till steg 13: allt gammalt finns kvar, local_ice_calc finns och är tom, Lokal islast i
+// Dokumentation saknas och ger förvalet 10 N/m, och beräkningarna och värdet i ByggPM (30) finns kvar
+// efter publicering och omöppning.
+void testMigrateFromStep12()
+{
+    const std::string path = join(g_share, "Från steg 12.kalkyl");
+    if (!writeV040Project(path))
+        return;
+    {
+        auto d = db::Database::open(path, db::OpenOptions{});
+        CHECK(d.ok());
+        if (!d.ok())
+            return;
+        bool ok = d.value().exec(std::string(projectdb::dev::kStep5)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep6)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep7)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep8)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep9)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep10)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep11)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep12)).ok();
+        ok = ok && d.value().exec(R"sql(
+PRAGMA user_version = 12;
+INSERT INTO pole_after(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av2, av3, row_id, coord_z_fas2)
+VALUES (0, 'ST0378', '363', '350', '348', '6500000', '150000', '44.19', '', '362', '360', 1, '68.133'),
+       (1, 'ST0379', '340', '345', '320', '6500300', '150000', '41.5', '', '341', '342', 2, '66.5'),
+       (2, 'ST0380', '330', '335', '310', '6500600', '150000', '40.5', '', '331', '332', 3, NULL);
+INSERT INTO clash_settings(id, mode, voltage_kv, bundle_h_m, bundle_v_m) VALUES (1, 'new', '420', '0.39', '0.45');
+INSERT INTO clash_pole(row_id, chain, pole_type, chain1_m, chain2_m, chain3_m, chain1_kg, chain2_kg, chain3_kg,
+                       av1_m, top_av_m, top_av_fas2)
+VALUES (1, 'suspension', 'B2', '3.6', '3.6', '3.6', '50', '50', '50', '300', '280', 1);
+INSERT INTO clash_span(row_a, row_b, phase_h_m, top_h_m) VALUES (1, 2, '14', '19');
+INSERT INTO line_height_span(row_a, row_b, outer_m, middle_m, top_m) VALUES (1, 2, '12.5', '12.3', '22.63');
+INSERT INTO line_height_pole(row_id, top_av) VALUES (1, '273.29');
+)sql").ok();
+        CHECK(ok);
+        if (!ok)
+            return;
+    }
+    CHECK(scalar(path, "PRAGMA user_version") == 12);
+
+    auto opened = projectdb::ProjectDb::open(path, options());
+    CHECK(opened.ok());
+    if (!opened.ok()) {
+        std::cerr << opened.error().message << " / " << opened.error().detail << std::endl;
+        return;
+    }
+    projectdb::ProjectDb& p = opened.value();
+    CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
+    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(countIn(p, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'local_ice_calc'") == 1);
+    CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc") == 0);
+    CHECK(iceCalcsOf(p).empty());
+
+    // Alla gamla rader står kvar orörda.
+    const std::vector<poletable::PoleRow> after = afterRows(p);
+    CHECK(after.size() == 3 && after[0].pole == "ST0378" && after[0].id == 1 && after[0].zFas2 == "68.133");
+    CHECK(after.size() == 3 && after[2].id == 3 && after[2].zFas2.empty());
+    CHECK(clashPolesOf(p).size() == 1 && clashPolesOf(p)[0].poleType == "B2" && clashPolesOf(p)[0].topAvFromFas2);
+    auto settings = projectdb::clashSettings(p);
+    CHECK(settings.ok() && settings.value().voltageKv == "420");
+    auto clashSpans = projectdb::clashSpans(p);
+    CHECK(clashSpans.ok() && clashSpans.value().size() == 1 && clashSpans.value()[0].phaseHeightM == "14");
+    CHECK(hasSpan(storedOf(p), 1, 2, "12.5", "12.3", "22.63"));
+    CHECK(storedOf(p).topAv.count(1) == 1);
+    CHECK(readCalc(p, 1).note == "Linberäkning åäö");
+    auto values = projectdb::docValues(p);
+    CHECK(values.ok() && values.value().size() == 2);
+    const auto hasKey = [](const std::vector<projectdb::DocValue>& v, std::string_view key) {
+        return std::any_of(v.begin(), v.end(), [&](const projectdb::DocValue& d) { return d.key == key; });
+    };
+    CHECK(values.ok() && !hasKey(values.value(), projectdb::kLocalIceDocKey));
+
+    // En automatisk och en manuell beräkning går att spara och läsa på det migrerade projektet, och
+    // utan Lokal islast i Dokumentation ger islasten förvalet 10 N/m.
+    localicecalc::StoredCalc automatic = autoIce(1, 2);
+    automatic.id = saveIce(p, automatic);
+    localicecalc::StoredCalc manual = manualIce(1);
+    manual.id = saveIce(p, manual);
+    std::vector<localicecalc::StoredCalc> saved = iceCalcsOf(p);
+    CHECK(saved.size() == 2 && withoutTimes(saved[0]) == automatic && withoutTimes(saved[1]) == manual);
+    {
+        auto sources = projectdb::localIceSources(p);
+        CHECK(sources.ok());
+        if (sources.ok()) {
+            const projectdb::LocalIceEvaluation ev = projectdb::evaluateLocalIce(sources.value(), automatic);
+            CHECK(ev.linked.byggPmIceText.empty());
+            CHECK(ev.effective.fields[kIceField].text == "10" &&
+                  ev.effective.fields[kIceField].source == localicecalc::Source::Default);
+        }
+    }
+
+    // Lokal islast i Dokumentation sparas, finns kvar efter publicering och omöppning och blir ByggPM-värdet.
+    CHECK(projectdb::setDocValue(p, {std::string(projectdb::kLocalIceDocKey), "30", ""}).ok());
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    saved = iceCalcsOf(reopened.value());
+    CHECK(saved.size() == 2 && withoutTimes(saved[0]) == automatic && withoutTimes(saved[1]) == manual);
+    auto reopenedValues = projectdb::docValues(reopened.value());
+    CHECK(reopenedValues.ok() && hasKey(reopenedValues.value(), projectdb::kLocalIceDocKey));
+    auto sources = projectdb::localIceSources(reopened.value());
+    CHECK(sources.ok());
+    if (sources.ok()) {
+        const projectdb::LocalIceEvaluation ev = projectdb::evaluateLocalIce(sources.value(), automatic);
+        CHECK(ev.linked.byggPmIceText == "30");
+        CHECK(ev.effective.fields[kIceField].text == "30" &&
+              ev.effective.fields[kIceField].source == localicecalc::Source::ByggPm);
+        const projectdb::LocalIceEvaluation evManual = projectdb::evaluateLocalIce(sources.value(), manual);
+        CHECK(evManual.linked.byggPmIceText.empty() && evManual.effective.fields[kIceField].text == "20");
+    }
 }
 
 // Provprojektet för röktestet: ligger kvar i KALKYL_PROV_DIR och är stängt och olåst. Det har
@@ -5156,6 +5880,11 @@ int main()
     testMigrateFromStep9();
     testMigrateFromStep10();
     testMigrateFromStep11();
+    testMigrateFromStep12();
+    testLocalIceCalcs();
+    testLocalIceFollowsRows();
+    testLocalIceLinks();
+    testLocalIceEvaluate();
     testClashSettings();
     testClashPoles();
     testClashFollowAfter();

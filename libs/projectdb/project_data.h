@@ -14,6 +14,7 @@
 #include "core/result.h"
 #include "lineCalc/line_calc.h"
 #include "lineHeight/line_height.h"
+#include "localIceCalc/local_ice_calc.h"
 #include "poleTable/import_record.h"
 #include "poleTable/pole_table.h"
 #include "projectdb/project_db.h"
@@ -30,6 +31,11 @@ inline constexpr std::string_view kSameConductor        = "Samma";
 // sparas som text så att inledande nollor står kvar.
 inline constexpr std::string_view kProjectNameKey   = "project_name";
 inline constexpr std::string_view kProjectNumberKey = "project_number";
+
+// Lokal islast i Dokumentation (gul rad, Enligt ByggPM): N/m som kanonisk text, tom = inte ifylld.
+// Fri nyckel i doc_value utan schemaändring. En automatisk Lokal islast använder värdet som förval
+// (planen Lokal islast 6.3 och 10.4).
+inline constexpr std::string_view kLocalIceDocKey = "local_ice";
 
 // En uppgift i fliken Dokumentation (planen 3.5). value är kanonisk text: tal med punkt,
 // val som text, linans namn för linraderna. key är radens stabila nyckel.
@@ -292,5 +298,48 @@ core::Result<void> setClashSpan(ProjectDb& p, const clashcalc::StoredSpan& span)
 // resolveLineInput(newLineInput(), lineCalcDocKey(wire, Stage::After), docs), och konfigurationen.
 // Topplina vänster tom ger ingen topplina, och höger Samma eller tom ger top2 = top1. Ren.
 clashcalc::DocLines clashLines(const DocLineSources& docs);
+
+// Lokal islast (steg 13). Automatiska först i Stolptabell efters ordning, sedan manuella efter id. Fel: Sql.
+core::Result<std::vector<localicecalc::StoredCalc>> localIceCalcs(ProjectDb& p);
+// En beräkning, tomt svar om id saknas. Fel: Sql.
+core::Result<std::optional<localicecalc::StoredCalc>> localIceCalc(ProjectDb& p, std::int64_t id);
+// Sparar posten (id 0 = ny) och svarar med id:t. Sätter tiderna.
+// Fel: AccessDenied, Invalid (ogiltigt tal, fel slag, "Spannet har redan en Lokal islast."),
+// NotFound ("Spannet finns inte längre i Stolptabell efter."), Sql.
+core::Result<std::int64_t> saveLocalIceCalc(ProjectDb& p, const localicecalc::StoredCalc& calc);
+// Tar bort beräkningen. Saknat id är inget fel. Fel: AccessDenied, Sql.
+core::Result<void> removeLocalIceCalc(ProjectDb& p, std::int64_t id);
+
+// Ett spann i Stolptabell efter att välja (rullistan i fliken): radernas id, "ST0102–ST0103 (187,30 m)"
+// och längden som i planen 6.2. Ren funktion över lineheight::afterSpans.
+struct LocalIceSpanChoice {
+    lineheight::SpanKey key;
+    std::string label;
+    std::optional<double> spanM;
+};
+std::vector<LocalIceSpanChoice> localIceSpanChoices(const std::vector<poletable::PoleRow>& after);
+
+// Allt Lokal islast hämtar ur projektet, läst en gång per omräkning.
+struct LocalIceSources {
+    std::vector<poletable::PoleRow> after;
+    std::vector<clashcalc::StoredPole> clashPoles;
+    DocLineSources docs;
+    std::vector<LineCalc> lineCalcs;
+    std::vector<NormalSpan> normalSpans;
+};
+core::Result<LocalIceSources> localIceSources(ProjectDb& p);
+
+// En beräkning räknad mot källorna (planen 6 och 8): det hämtade, fältens värden, linberäkningen som
+// användes (upplöst och räknad i beräkningens läge), underlaget och resultatet.
+// calculation.issues har kopplingens upplysningar först, sedan källornas och sist beräkningens. Ren.
+struct LocalIceEvaluation {
+    localicecalc::Linked linked;
+    localicecalc::Effective effective;
+    std::optional<LineCalc> lineCalc;
+    std::optional<linecalc::LineInput> lineInput;
+    std::optional<localicecalc::LineBasis> basis;
+    localicecalc::Calculation calculation;
+};
+LocalIceEvaluation evaluateLocalIce(const LocalIceSources& s, const localicecalc::StoredCalc& calc);
 
 } // namespace kalkyl::projectdb

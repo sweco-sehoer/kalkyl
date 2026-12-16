@@ -31,7 +31,10 @@
 
 - 💡 Sammanslagning, följare: Dubbel, utskrifterna, Microstation-filen, visning av ark 6 och 7 (isolatorutslag, linutsvängning),
   redigerbara konstanter, egen stakningslinje och svaret som rad i Dokumentation. Se doc/plans/2026-11-30_Sammanslagning.md.
-- 💡 Linberäkningens övriga ark ur Linberäkning.xlsm: Isolatorutslag, Lokal islast, Regleringstabell, Nedhäng,
+- 💡 Lokal islast steg 2: olika kedjor vid isspannets båda stolpar, eller den verkliga sträckan mellan spännstolparna.
+  Se doc/plans/archive/2026-12-15_Lokal_islast.md, avsnitt 17.
+- 💡 Lokal islast: utskrift av beräkningen, och topplinorna i automatiskt läge.
+- 💡 Linberäkningens övriga ark ur Linberäkning.xlsm: Isolatorutslag, Regleringstabell, Nedhäng,
   Slackutslag, lastfallsdiagrammet och utskriftens "Linbrott lastfall ID 5". Se doc/plans/archive/2026-11-25_Linberakning.md, 1.3.
 - 💡 Fler Excel-facit för linberäkningen: testfallen T2 och T11–T16 i doc/plans/archive/2026-11-25_Linberakning.md, 6.4
   (D1, korsningsmall med ändrad min/max, manuell last) som tester i `tests/`, som E1–E10.

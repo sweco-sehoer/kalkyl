@@ -22,6 +22,9 @@ kalkyl_add_test(load_cases load_cases_test.cpp kalkyl_linecalc)
 kalkyl_add_test(linecalc_facit linecalc_facit_test.cpp kalkyl_linecalc)
 kalkyl_add_test(linecalc_excel linecalc_excel_test.cpp kalkyl_linecalc)
 
+# Lokal islast: arkets 13 sparade rader, läget Ny, avstegen I1-I13 och källorna.
+kalkyl_add_test(localicecalc localicecalc_test.cpp kalkyl_localicecalc kalkyl_linecalc)
+
 # Sammanslagningen: lastfallen, beräkningen, indatat och facit. clashcalc_sample och clashcalc_facit är
 # samma program som clashcalc med ett argument. Provet är preliminärt och facit hoppas över (77) utan facitfil.
 kalkyl_add_test(clash_cases clash_cases_test.cpp kalkyl_linecalc)

@@ -30,6 +30,7 @@ target_link_libraries(kalkyl PRIVATE
     kalkyl_lineheight
     kalkyl_linecalc
     kalkyl_clashcalc
+    kalkyl_localicecalc
     kalkyl_sheetgrid
     kalkyl_polegrid
     kalkyl_lineheightsheet
@@ -81,6 +82,42 @@ inline constexpr std::string_view kClashExcelMd = R"md(]=]
 }
 ]=])
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/res/sammanslagning_excel.h" CONTENT "${_clashPmHeader}" @ONLY)
+
+# PM:et om lokal islast och Excel-arket (res/lokal_islast_excel.md) som kalkyl::res::kLocalIceExcelMd
+# i generated/res/lokal_islast_excel.h, på samma sätt som de första.
+set(_icePm "${PROJECT_SOURCE_DIR}/res/lokal_islast_excel.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_icePm}")
+file(READ "${_icePm}" _icePmText)
+string(CONCAT _icePmHeader
+    [=[// Genererad av src/CMakeLists.txt ur res/lokal_islast_excel.md. Ändra md-filen, inte den här.
+#pragma once
+#include <string_view>
+
+namespace kalkyl::res {
+inline constexpr std::string_view kLocalIceExcelMd = R"md(]=]
+    "${_icePmText}"
+    [=[)md";
+}
+]=])
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/res/lokal_islast_excel.h" CONTENT "${_icePmHeader}" @ONLY)
+
+# Texten om islastkartan (res/lokal_islast_karta.md) som kalkyl::res::kLocalIceMapMd i
+# generated/res/lokal_islast_karta.h. Bilden i den ligger i res/assets.bin.
+set(_iceMap "${PROJECT_SOURCE_DIR}/res/lokal_islast_karta.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_iceMap}")
+file(READ "${_iceMap}" _iceMapText)
+string(CONCAT _iceMapHeader
+    [=[// Genererad av src/CMakeLists.txt ur res/lokal_islast_karta.md. Ändra md-filen, inte den här.
+#pragma once
+#include <string_view>
+
+namespace kalkyl::res {
+inline constexpr std::string_view kLocalIceMapMd = R"md(]=]
+    "${_iceMapText}"
+    [=[)md";
+}
+]=])
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/res/lokal_islast_karta.h" CONTENT "${_iceMapHeader}" @ONLY)
 target_include_directories(kalkyl PRIVATE "${CMAKE_BINARY_DIR}/generated")
 
 # Programfilens ikon (windres) ur res/kalkyl.ico, framtagen en gång (res/CLAUDE.md).

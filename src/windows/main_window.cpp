@@ -10,6 +10,8 @@
 
 #include "appearance/appearance.h"
 #include "clashCalc/svk_geometry.h"
+#include "res/lokal_islast_excel.h"
+#include "res/lokal_islast_karta.h"
 #include "res/sammanslagning_excel.h"
 #include "lineCalc/line_calc.h"
 #include "lineCalc/load_cases.h"
@@ -72,8 +74,8 @@ enum class Side { Both, Left, Right };
 
 // Hur Värde matas in. Choice: rullista (linorna och konfigurationen, satta separat). Text: en
 // vanlig textcell. Övriga är talfält där användaren bara skriver talet, och enheten visas efter
-// talet (MPa, m, °C, Mall). Antalet decimaler följer det användaren skrivit.
-enum class Unit { Choice, Text, Mpa, Meter, Celsius, Mall };
+// talet (MPa, m, °C, N/m, Mall). Antalet decimaler följer det användaren skrivit.
+enum class Unit { Choice, Text, Mpa, Meter, Celsius, NPerM, Mall };
 
 // Lina och skede för de sex normalspannsraderna.
 using Ns = std::pair<Wire, Stage>;
@@ -109,6 +111,8 @@ const ByggPmRowDef kByggPmRows[] = {
     {"Normalspann topplina höger", nullptr, &kGreen, Side::Right, Unit::Meter, "normal_span_top_right", "", std::nullopt, std::nullopt},
     {"Max temp", nullptr, &kAmber, Side::Both, Unit::Celsius, "temp_max", "", std::nullopt, std::nullopt},
     {"Min temp", nullptr, &kAmber, Side::Both, Unit::Celsius, "temp_min", "", std::nullopt, std::nullopt},
+    // Nyckeln är samma text som kalkyl::projectdb::kLocalIceDocKey. Tom som förval, också i ett nytt projekt.
+    {"Lokal islast", nullptr, &kAmber, Side::Both, Unit::NPerM, "local_ice", "", std::nullopt, std::nullopt},
     // Beräkningarna: normalspannsberäkning och linberäkning i par. Först alla före ombyggnad
     // (lila), sedan alla efter ombyggnad (rosa). I varje del kommer faslinan först och sedan
     // topplinorna; med egen topplina höger kommer vänster-paret före höger-paret.
@@ -207,7 +211,8 @@ glaze::DataGrid::EditorSpec numberEditor(Unit unit, bool dash, bool readOnly)
     case Unit::Mpa:     spec.suffix = " MPa"; break;
     case Unit::Meter:   spec.suffix = " m"; break;
     case Unit::Celsius: spec.suffix = " °C"; break;
-    case Unit::Mall:    spec.suffix = " Mall"; break;
+    case Unit::NPerM:   spec.suffix = " N/m"; break;
+    case Unit::Mall:   spec.suffix = " Mall"; break;
     default:            break;
     }
     return spec;
@@ -826,6 +831,8 @@ void MainWindow::refreshAutomatic()
     updatePoleLooks();
     refreshLineHeights();
     refreshClash();
+    if (localIceTabShown())
+        refreshLocalIce();
 }
 
 // Bygger fliken Linhöjder: blocken för det ändrade området ur stolptabellerna och de sparade
@@ -1120,6 +1127,29 @@ void MainWindow::addRangeMenuItems(Stage stage, glaze::Menu& menu, int row)
             submenu.submenu.push_back(std::move(entry));
         }
     }
+
+    // Lokal islast för spannet från raden till nästa rad (bara i Stolptabell efter).
+    if (stage != Stage::After || row < 0 || static_cast<std::size_t>(row) >= rows.size())
+        return;
+    const std::int64_t id = rows[static_cast<std::size_t>(row)].id;
+    for (const auto& key : kalkyl::lineheight::afterSpans(rows)) {
+        if (key.a != id && key.b != id)
+            continue;
+        const std::int64_t other = key.a == id ? key.b : key.a;
+        std::string otherPole;
+        bool ahead = false;
+        for (std::size_t i = static_cast<std::size_t>(row) + 1; i < rows.size(); ++i)
+            if (rows[i].id == other) {
+                ahead = true;
+                otherPole = kalkyl::tabletext::trimmed(rows[i].pole);
+            }
+        if (!ahead)
+            continue;
+        glaze::MenuItem& entry = menu.addItem("Lokal islast för spannet " + pole + "–" + otherPole);
+        entry.enabled = !readOnly();
+        entry.onClick = [this, key] { showLocalIceFor(key); };
+        break;
+    }
 }
 
 // En Stolpplats döptes om från from till to: varje sträcka i skedet som börjar eller slutar på
@@ -1158,6 +1188,28 @@ std::string MainWindow::rangeNote(Stage stage, int first, int last) const
                 if (!note.empty())
                     note += kNl;
                 note += pole + " är " + (start ? "start" : "slut") + " för " + word + " och behöver väljas om efteråt.";
+            }
+        }
+    }
+
+    // Lokal islast för spann som tar någon av raderna tas också bort.
+    if (stage == Stage::After && project_ && first <= last) {
+        std::vector<std::int64_t> ids;
+        for (int r = std::max(first, 0); r <= last && static_cast<std::size_t>(r) < rows.size(); ++r)
+            ids.push_back(rows[static_cast<std::size_t>(r)].id);
+        if (const auto calcs = kalkyl::projectdb::localIceCalcs(*project_)) {
+            std::size_t count = 0;
+            for (const auto& calc : calcs.value()) {
+                if (calc.kind != kalkyl::localicecalc::Kind::Automatic)
+                    continue;
+                if (std::find(ids.begin(), ids.end(), calc.rowA) != ids.end() ||
+                    std::find(ids.begin(), ids.end(), calc.rowB) != ids.end())
+                    ++count;
+            }
+            if (count > 0) {
+                if (!note.empty())
+                    note += kNl;
+                note += "Lokal islast för " + std::to_string(count) + " spann tas också bort.";
             }
         }
     }
@@ -1628,6 +1680,8 @@ void MainWindow::reloadAfterChange()
     fillConductorChoices();
     updateTitle();
     refreshClash();
+    if (localIceTabShown())
+        refreshLocalIce();
 }
 
 // Radens hela text i Dokumentation, med läget (Samma eller egna topplinor) beaktat.
@@ -3068,6 +3122,8 @@ void MainWindow::flikarChanged(glaze::Widget*, glaze::ChangeArgs&)
 {
     if (clashTabShown())
         refreshClash();
+    if (localIceTabShown())
+        refreshLocalIce();
 }
 
 // Den sparade posten för raden rowId, eller en tom post med Häng.
@@ -4094,4 +4150,922 @@ bool MainWindow::editClashSettings(const std::function<void(cc::StoredSettings&)
     updateTitle();
     refreshClash();
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fliken Lokal islast: en lista med beräkningar, Indata med källor, Underlag och Resultat.
+// Beräkningen och källorna kommer ur libs/localIceCalc, lagringen och kopplingarna ur projectdb.
+// Allt räknas om vid varje visning och efter varje ändring (refreshLocalIce), och inget lagras.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+namespace lic = kalkyl::localicecalc;
+namespace pdb = kalkyl::projectdb;
+
+// Indatats tre kolumner: Uppgift, Värde och Källa.
+constexpr int kLisValueColumn = 1;
+constexpr int kLisSourceColumn = 2;
+
+// Resultatets kolumner: Spannlängd, F, b, Mall och Anmärkning.
+constexpr int kLisForceColumn = 1;
+constexpr int kLisRemarkColumn = 4;
+
+// Färgerna som i Linberäkningens formulär: halvgenomskinliga, så att de syns i ljust och mörkt läge.
+// Över vitt blir de arkets grå (217, 217, 217) och ljust orange (252, 213, 180).
+const gfx::Color kLisGray{128, 128, 128, 77};
+const gfx::Color kLisOrange{246, 136, 43, 90};
+const gfx::Color kLisDim{128, 128, 128, 45};
+const gfx::Color kLisWarn{220, 160, 40, 72};
+const gfx::Color kLisError{220, 60, 60, 80};
+
+// Fältets plats i Indata, eller -1.
+constexpr int lisFieldRow(lic::Field field)
+{
+    for (std::size_t i = 0; i < lic::kInputFields.size(); ++i)
+        if (lic::kInputFields[i] == field)
+            return static_cast<int>(i);
+    return -1;
+}
+
+// Läget som text i listan och statusraden.
+std::string lisModeText(lic::CalcMode mode)
+{
+    return mode == lic::CalcMode::Excel ? "Excel" : "Ny";
+}
+
+// Isspannen i listan: ett tal, eller "165–225" när största skiljer sig från minsta.
+std::string lisSpanRangeText(const lic::Effective& effective)
+{
+    const std::string low = showNumber(effective.fields[static_cast<std::size_t>(lisFieldRow(lic::Field::MinSpan))].text);
+    const std::string high = showNumber(effective.fields[static_cast<std::size_t>(lisFieldRow(lic::Field::MaxSpan))].text);
+    if (low.empty() && high.empty())
+        return "–";
+    if (high.empty() || low == high)
+        return low;
+    return low.empty() ? high : low + "–" + high;
+}
+
+// Sant när upplysningen gäller hela beräkningen och inte en rad i resultatet.
+bool lisWholeIssue(const lic::Issue& issue)
+{
+    return issue.row < 0;
+}
+
+// Första upplysningen för hela beräkningen som stoppar den (Missing eller Error), annars tom.
+std::string lisFirstStopper(const lic::Calculation& calc)
+{
+    for (const auto& issue : calc.issues)
+        if (lisWholeIssue(issue) && issue.kind != kalkyl::linecalc::LineIssueKind::Warning)
+            return issue.message;
+    return {};
+}
+
+// Antalet rader i resultatet som har en anmärkning.
+int lisRemarkCount(const lic::Calculation& calc)
+{
+    int count = 0;
+    if (!calc.result)
+        return 0;
+    for (std::size_t i = 0; i < calc.result->rows.size(); ++i)
+        if (!lic::remarkText(calc, static_cast<int>(i)).empty())
+            ++count;
+    return count;
+}
+
+// Statusraden: antalet spannlängder och anmärkningar, med första varningen för hela beräkningen,
+// eller första upplysningen som stoppar beräkningen.
+std::string lisStatusText(const lic::Calculation& calc, lic::CalcMode mode)
+{
+    if (!calc.result)
+        return lisFirstStopper(calc);
+    const std::size_t n = calc.result->rows.size();
+    std::string text = n == 1 ? std::string("1 spannlängd i läget ") : std::to_string(n) + " spannlängder i läget ";
+    text += lisModeText(mode) + ".";
+    const int remarks = lisRemarkCount(calc);
+    if (remarks > 0)
+        text += " " + std::to_string(remarks) + " med anmärkning.";
+    for (const auto& issue : calc.issues) {
+        if (lisWholeIssue(issue) && issue.kind == kalkyl::linecalc::LineIssueKind::Warning) {
+            text += " " + issue.message;
+            break;
+        }
+    }
+    return text;
+}
+
+// Färgen för en upplysning: rött för fel, gult för saknat och varning.
+gfx::Color lisIssueColor(kalkyl::linecalc::LineIssueKind kind)
+{
+    return kind == kalkyl::linecalc::LineIssueKind::Error ? kLisError : kLisWarn;
+}
+
+// Texten i kolumnen Källa för raden: valet som gäller.
+std::string lisSourceCell(const std::vector<std::string>& choices, int index, lic::Field field, const lic::FieldValue& value)
+{
+    if (index >= 0 && static_cast<std::size_t>(index) < choices.size())
+        return choices[static_cast<std::size_t>(index)];
+    return lic::sourceText(field, value);
+}
+
+} // namespace
+
+// Sant när fliken Lokal islast är framme.
+bool MainWindow::localIceTabShown() const
+{
+    return flikar.selectedIndex() == flikar.pageIndex(lisSida);
+}
+
+// Platsen i localIceCalcs_ för den valda beräkningen, eller -1.
+int MainWindow::selectedLocalIceIndex() const
+{
+    for (std::size_t i = 0; i < localIceCalcs_.size(); ++i)
+        if (localIceCalcs_[i].id == localIceSelected_)
+            return static_cast<int>(i);
+    return -1;
+}
+
+// Läser källorna en gång, räknar varje beräkning och fyller allt som visar dem. Behåller den
+// valda beräkningen, annars väljs den första. Ett fel visas i statusraden.
+void MainWindow::refreshLocalIce()
+{
+    if (!project_ || !beforeGrid_ || !afterGrid_)
+        return;
+    auto sources = pdb::localIceSources(*project_);
+    if (!sources) {
+        gfx::log("Lokal islast kunde inte läsa projektet: %s", sources.error().detail.c_str());
+        setPoleStatus("Lokal islast kunde inte läsa projektet: " + sources.error().message);
+        return;
+    }
+    auto calcs = pdb::localIceCalcs(*project_);
+    if (!calcs) {
+        gfx::log("Lokal islast kunde inte läsas: %s", calcs.error().detail.c_str());
+        setPoleStatus("Lokal islast kunde inte läsas: " + calcs.error().message);
+        return;
+    }
+    localIceSources_ = std::move(sources).value();
+    localIceCalcs_ = std::move(calcs).value();
+    localIceEvaluations_.clear();
+    for (const auto& calc : localIceCalcs_)
+        localIceEvaluations_.push_back(pdb::evaluateLocalIce(localIceSources_, calc));
+    if (selectedLocalIceIndex() < 0)
+        localIceSelected_ = localIceCalcs_.empty() ? 0 : localIceCalcs_.front().id;
+
+    localIceFilling_ = true;
+    fillLocalIceSpanDrop();
+    fillLocalIceList();
+    fillLocalIceDetail();
+    localIceFilling_ = false;
+}
+
+// Spannen vars båda stolpar ligger i det ändrade området i Stolptabell efter (förändrade ±2, som
+// filtret och Sammanslagning). Utan förändrade stolpar blir listan tom.
+namespace {
+std::vector<kalkyl::projectdb::LocalIceSpanChoice>
+changedLocalIceSpans(const std::vector<kalkyl::poletable::PoleRow>& before,
+                     const std::vector<kalkyl::poletable::PoleRow>& after)
+{
+    namespace pv = kalkyl::poleview;
+    const std::vector<bool> marks = pv::filterMarks(before, after);
+    const pv::MarkedRange area = pv::changedArea(static_cast<int>(after.size()), marks, pv::kMargin);
+    // Radens plats i after på id, eller -1.
+    const auto indexOf = [&](std::int64_t id) {
+        for (std::size_t i = 0; i < after.size(); ++i)
+            if (after[i].id == id)
+                return static_cast<int>(i);
+        return -1;
+    };
+    const auto inArea = [&](int i) { return i >= 0 && area.first >= 0 && i >= area.first && i <= area.last; };
+    std::vector<kalkyl::projectdb::LocalIceSpanChoice> out;
+    for (auto& choice : kalkyl::projectdb::localIceSpanChoices(after))
+        if (inArea(indexOf(choice.key.a)) && inArea(indexOf(choice.key.b)))
+            out.push_back(std::move(choice));
+    return out;
+}
+} // namespace
+
+// Rullistan med spann i Stolptabell efter, bara bland de förändrade stolparna ±2. Valet behålls när
+// spannet finns kvar, annars väljs spannet för den valda automatiska beräkningen, eller det första.
+void MainWindow::fillLocalIceSpanDrop()
+{
+    std::optional<kalkyl::lineheight::SpanKey> keep;
+    const int old = lisSpannDrop.selectedIndex();
+    if (old >= 0 && static_cast<std::size_t>(old) < localIceSpans_.size())
+        keep = localIceSpans_[static_cast<std::size_t>(old)].key;
+    const int selected = selectedLocalIceIndex();
+    if (!keep && selected >= 0 && localIceCalcs_[static_cast<std::size_t>(selected)].kind == lic::Kind::Automatic)
+        keep = kalkyl::lineheight::spanKey(localIceCalcs_[static_cast<std::size_t>(selected)].rowA,
+                                           localIceCalcs_[static_cast<std::size_t>(selected)].rowB);
+
+    localIceSpans_ = changedLocalIceSpans(beforeGrid_->rows(), localIceSources_.after);
+    std::vector<std::string> items;
+    int index = localIceSpans_.empty() ? -1 : 0;
+    for (std::size_t i = 0; i < localIceSpans_.size(); ++i) {
+        items.push_back(localIceSpans_[i].label);
+        if (keep && localIceSpans_[i].key == *keep)
+            index = static_cast<int>(i);
+    }
+    lisSpannDrop.setItems(std::move(items));
+    lisSpannDrop.setSelectedIndex(index);
+}
+
+// Listan med beräkningar: spannet eller Manuell, läget, linberäkningen, isspannen, islasten, antalet
+// spann och största kraften och mallarna. Automatiska rader har Sync-bild och rosa ton, manuella gul.
+void MainWindow::fillLocalIceList()
+{
+    std::vector<glaze::DataGrid::Row> rows;
+    localIceListIds_.clear();
+    for (std::size_t i = 0; i < localIceCalcs_.size(); ++i) {
+        const auto& calc = localIceCalcs_[i];
+        const auto& ev = localIceEvaluations_[i];
+        const bool automatic = calc.kind == lic::Kind::Automatic;
+        glaze::DataGrid::Row row;
+        if (automatic)
+            row.img = glaze::stockIcon(glaze::StockIcon::Sync);
+        std::string lineText = "–";
+        if (ev.lineInput)
+            lineText = conductorText(*ev.lineInput) + " · aₙ " + spanText(*ev.lineInput) + " m · σ₀ " +
+                       tensionText(*ev.lineInput) + " MPa";
+        const auto text = [&](lic::Field field) {
+            return showNumber(ev.effective.fields[static_cast<std::size_t>(lisFieldRow(field))].text);
+        };
+        const std::string force = lic::maxForceText(ev.calculation);
+        const std::string mall = lic::mallRangeText(ev.calculation);
+        row.cells = {automatic ? (ev.linked.spanLabel.empty() ? std::string("–") : ev.linked.spanLabel) : std::string("Manuell"),
+                     lisModeText(calc.mode),
+                     lineText,
+                     lisSpanRangeText(ev.effective),
+                     text(lic::Field::Ice),
+                     text(lic::Field::SpanCount),
+                     force.empty() ? std::string("–") : force,
+                     mall.empty() ? std::string("–") : mall,
+                     calc.note};
+        rows.push_back(std::move(row));
+        localIceListIds_.push_back(calc.id);
+    }
+    lisLista.setRows(std::move(rows));
+
+    const gfx::Color red{200, 0, 0, 255};
+    for (std::size_t i = 0; i < localIceCalcs_.size(); ++i) {
+        const int row = static_cast<int>(i);
+        const bool automatic = localIceCalcs_[i].kind == lic::Kind::Automatic;
+        const gfx::Color tone = rowTone(automatic ? kRose : kAmber, i);
+        const bool failed = !localIceEvaluations_[i].calculation.result;
+        for (int col = 0; col < lisLista.columnCount(); ++col)
+            lisLista.setCellColor(row, col, tone, failed && (col == 6 || col == 7) ? std::optional<gfx::Color>(red) : std::nullopt);
+    }
+    const int selected = selectedLocalIceIndex();
+    if (selected >= 0) {
+        lisLista.setSelected(selected, true);
+        lisLista.ensureVisible(selected);
+    }
+}
+
+// Linberäkningens rullista. Manuellt läge: Välj linberäkning och alla linberäkningar, med samma text
+// som menyn Koppla befintlig. Automatiskt läge: en avstängd post med faslinan efter ombyggnad.
+void MainWindow::fillLocalIceLineDrop()
+{
+    localIceLineIds_.clear();
+    const int selected = selectedLocalIceIndex();
+    std::vector<std::string> items;
+    int index = 0;
+    std::string tip;
+    if (selected >= 0) {
+        const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+        const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+        for (const auto& issue : ev.calculation.issues)
+            if (issue.field == lic::Field::Line && tip.empty())
+                tip = issue.message;
+        if (calc.kind == lic::Kind::Automatic) {
+            std::string text = "ingen linberäkning i Dokumentation";
+            if (ev.lineCalc)
+                for (std::size_t i = 0; i < lineCalcs_.size(); ++i)
+                    if (lineCalcs_[i].id == ev.lineCalc->id)
+                        text = lineCalcSummary(i);
+            items.push_back("Faslinan efter ombyggnad: " + text);
+            localIceLineIds_.push_back(0);
+        } else {
+            items.push_back("Välj linberäkning");
+            localIceLineIds_.push_back(0);
+            for (std::size_t i = 0; i < lineCalcs_.size(); ++i) {
+                items.push_back(lineCalcSummary(i));
+                localIceLineIds_.push_back(lineCalcs_[i].id);
+                if (calc.lineCalcId && *calc.lineCalcId == lineCalcs_[i].id)
+                    index = static_cast<int>(i) + 1;
+            }
+        }
+    }
+    lisLinDrop.setItems(std::move(items));
+    lisLinDrop.setSelectedIndex(localIceLineIds_.empty() ? -1 : index);
+    lisLinDrop.setToolTip(tip);
+}
+
+// Indata, Underlag, Resultat och statusraden för den valda beräkningen, och knapparna.
+void MainWindow::fillLocalIceDetail()
+{
+    const bool was = localIceFilling_;
+    localIceFilling_ = true;
+    const int selected = selectedLocalIceIndex();
+    if (selected >= 0) {
+        const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+        (calc.mode == lic::CalcMode::Excel ? lisExcelRadio : lisNyRadio).setChecked(true);
+        lisAnteckning.setText(calc.note);
+    } else {
+        lisAnteckning.setText("");
+    }
+    fillLocalIceLineDrop();
+    fillLocalIceInputs();
+
+    // Underlag: raderna ur infoRows, eller bara spannet när linberäkningen saknas.
+    std::vector<glaze::DataGrid::Row> info;
+    if (selected >= 0) {
+        const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+        const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+        if (ev.lineInput && ev.basis) {
+            for (const auto& r : lic::infoRows(*ev.lineInput, *ev.basis, calc.kind == lic::Kind::Automatic ? &ev.linked : nullptr))
+                info.push_back({{r.label, r.value}});
+        } else if (calc.kind == lic::Kind::Automatic) {
+            info.push_back({{"Spann", ev.linked.spanLabel}});
+            if (ev.linked.spanM)
+                info.push_back({{"Spannlängd (m)", meters(*ev.linked.spanM)}});
+        }
+    }
+    lisUnderlagGrid.setRows(std::move(info));
+
+    fillLocalIceResults();
+    updateLocalIceButtons();
+    localIceFilling_ = was;
+}
+
+// Indata: en rad per fält i slaget (lic::inputFields; en automatisk beräkning har inte isspannen
+// och intervallet) med värdet som gäller och källan. Ett värde som inte är eget visas dämpat.
+// Källan är en rullista med valen för fältet, låst när det bara finns ett. Upplysningar om ett
+// fält ger rubrikcellen färg och tooltip.
+void MainWindow::fillLocalIceInputs()
+{
+    const int selected = selectedLocalIceIndex();
+    const bool ro = readOnly();
+    localIceFields_.clear();
+    if (selected >= 0)
+        localIceFields_ = lic::inputFields(localIceCalcs_[static_cast<std::size_t>(selected)].kind);
+    localIceChoices_.assign(localIceFields_.size(), {});
+    localIceDim_.assign(localIceFields_.size(), false);
+    std::vector<glaze::DataGrid::Row> rows;
+    if (selected >= 0) {
+        const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+        const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+        const bool byggPm = lic::hasByggPmIce(calc.kind, ev.linked);
+        for (std::size_t r = 0; r < localIceFields_.size(); ++r) {
+            const lic::Field field = localIceFields_[r];
+            const lic::FieldValue& value = ev.effective.fields[static_cast<std::size_t>(lisFieldRow(field))];
+            localIceChoices_[r] = lic::sourceChoices(field, calc.kind, byggPm);
+            const int index = lic::sourceIndex(calc, field, byggPm);
+            localIceDim_[r] = value.source != lic::Source::Own && value.source != lic::Source::Preset;
+            glaze::DataGrid::Row row;
+            row.cells = {std::string(lic::fieldLabel(field)), showNumber(value.text),
+                         lisSourceCell(localIceChoices_[r], index, field, value)};
+            rows.push_back(std::move(row));
+        }
+    }
+    lisIndataGrid.setRows(std::move(rows));
+    if (selected >= 0) {
+        const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+        const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+        const bool byggPm = lic::hasByggPmIce(calc.kind, ev.linked);
+        for (std::size_t r = 0; r < localIceFields_.size(); ++r) {
+            const int row = static_cast<int>(r);
+            const lic::Field field = localIceFields_[r];
+            const lic::FieldValue& value = ev.effective.fields[static_cast<std::size_t>(lisFieldRow(field))];
+
+            glaze::DataGrid::EditorSpec valueSpec;
+            valueSpec.editor = glaze::DataGrid::Editor::Text;
+            valueSpec.readOnly = ro;
+            lisIndataGrid.setCellEditor(row, kLisValueColumn, valueSpec);
+
+            glaze::DataGrid::EditorSpec sourceSpec;
+            sourceSpec.editor = glaze::DataGrid::Editor::Choice;
+            sourceSpec.choices = localIceChoices_[r];
+            sourceSpec.readOnly = ro || localIceChoices_[r].size() <= 1;
+            lisIndataGrid.setCellEditor(row, kLisSourceColumn, sourceSpec);
+
+            std::string sourceTip;
+            switch (value.source) {
+            case lic::Source::Clash: sourceTip = ev.linked.chain.detail; break;
+            case lic::Source::ByggPm: sourceTip = "Värdet kommer ur Dokumentation, raden Lokal islast (ByggPM)."; break;
+            case lic::Source::Span: sourceTip = "Spannets längd ur Stolptabell efter."; break;
+            case lic::Source::NormalSpan: sourceTip = "Antalet spann i faslinans normalspann " + ev.linked.normalSpanLabel + "."; break;
+            default: break;
+            }
+            lisIndataGrid.setCellToolTip(row, kLisSourceColumn, sourceTip);
+            if (field == lic::Field::Ice && byggPm &&
+                (value.source == lic::Source::Own || value.source == lic::Source::Preset))
+                lisIndataGrid.setCellToolTip(row, kLisValueColumn,
+                                             "ByggPM anger " + showNumber(ev.linked.byggPmIceText) +
+                                                 " N/m. Delete eller valet ByggPM återställer det värdet.");
+
+            for (const auto& issue : ev.calculation.issues) {
+                if (!lisWholeIssue(issue) || issue.field != field)
+                    continue;
+                lisIndataGrid.setCellColor(row, 0, lisIssueColor(issue.kind), std::nullopt);
+                lisIndataGrid.setCellToolTip(row, 0, issue.message);
+                break;
+            }
+        }
+    }
+
+    // SheetGrid ger Excel-markering, kopiering och inklistring i kolumnen Värde.
+    if (!localIceInputSheet_) {
+        if (!localIceInputHost_)
+            localIceInputHost_ = std::make_unique<LocalIceSheetHost>(*this, true);
+        kalkyl::sheetgrid::SheetShape shape;
+        shape.rowCount = static_cast<int>(localIceFields_.size());
+        shape.columnCount = 3;
+        shape.firstColumn = 1;
+        shape.headerTakesRow = false;
+        shape.skipRow = [](int) { return false; };
+        shape.isInput = [this](int, int column) { return column == kLisValueColumn && selectedLocalIceIndex() >= 0; };
+        shape.accept = [this](int row, int, const std::string& field) -> std::optional<std::string> {
+            if (row < 0 || static_cast<std::size_t>(row) >= localIceFields_.size())
+                return std::nullopt;
+            return lic::acceptField(localIceFields_[static_cast<std::size_t>(row)], field);
+        };
+        shape.columnName = [](int) { return std::string("Värde"); };
+        localIceInputSheet_ = std::make_unique<kalkyl::sheetgrid::SheetGrid>(lisIndataGrid, std::move(shape), *localIceInputHost_);
+    }
+    localIceInputSheet_->rowsChanged();   // en automatisk och en manuell beräkning har olika många rader
+    localIceInputSheet_->setReadOnly(ro);
+    localIceInputSheet_->paintAll();
+}
+
+// Resultat: en rad per spannlängd, med arkets färger (kolumn 1 grå, de andra orange på rad 0, 2, 4 …).
+// Anmärkningen får gul eller röd ton. I läget Ny har F ett tips med kraften på varje sida.
+void MainWindow::fillLocalIceResults()
+{
+    const int selected = selectedLocalIceIndex();
+    std::vector<glaze::DataGrid::Row> rows;
+    localIceRowMarks_.clear();
+    std::vector<std::string> forceTips;
+    std::string status;
+    std::string statusTip;
+    bool stopped = false;
+    kalkyl::linecalc::LineIssueKind stopKind = kalkyl::linecalc::LineIssueKind::Missing;
+    if (selected >= 0) {
+        const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+        const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+        const lic::Calculation& result = ev.calculation;
+        if (result.result) {
+            const lic::CalcMode mode = result.result->mode;
+            for (std::size_t i = 0; i < result.result->rows.size(); ++i) {
+                const lic::Row& r = result.result->rows[i];
+                const int index = static_cast<int>(i);
+                glaze::DataGrid::Row row;
+                row.cells = {lic::spanText(r.spanM),
+                             r.computed ? lic::forceText(r, mode) : std::string("–"),
+                             r.computed ? lic::sagText(r, mode) : std::string("–"),
+                             r.computed ? lic::mallText(r, mode) : std::string("–"),
+                             lic::remarkText(result, index)};
+                rows.push_back(std::move(row));
+                int mark = 0;
+                for (const auto& issue : result.issues)
+                    if (issue.row == index)
+                        mark = std::max(mark, issue.kind == kalkyl::linecalc::LineIssueKind::Error ? 2 : 1);
+                localIceRowMarks_.push_back(mark);
+                forceTips.push_back(mode == lic::CalcMode::New && r.computed
+                                        ? "Vänster sida: " + meters(r.forceLeftN, 1) + " N, höger sida: " + meters(r.forceRightN, 1) + " N"
+                                        : std::string());
+            }
+        } else {
+            for (const auto& issue : result.issues)
+                if (lisWholeIssue(issue) && issue.kind != kalkyl::linecalc::LineIssueKind::Warning) {
+                    stopped = true;
+                    stopKind = issue.kind;
+                    break;
+                }
+        }
+        status = lisStatusText(result, calc.mode);
+        std::vector<std::string> all;
+        for (const auto& issue : result.issues)
+            if (lisWholeIssue(issue))
+                all.push_back(issue.message);
+        statusTip = joinTexts(all, kNl);
+    } else {
+        status = "Lägg till ett spann eller skapa en manuell beräkning.";
+    }
+    lisResultatGrid.setRows(std::move(rows));
+    for (std::size_t i = 0; i < forceTips.size(); ++i)
+        if (!forceTips[i].empty())
+            lisResultatGrid.setCellToolTip(static_cast<int>(i), kLisForceColumn, forceTips[i]);
+
+    lisStatus.setText(status);
+    lisStatus.setToolTip(statusTip);
+    if (stopped)
+        lisStatus.setColor(stopKind == kalkyl::linecalc::LineIssueKind::Error ? gfx::Color{200, 0, 0, 255} : gfx::Color{200, 120, 0, 255});
+    else
+        lisStatus.setRole(glaze::Label::Role::Text);
+
+    // SheetGrid i Resultat görs om när antalet rader ändras. Tabellen är skrivskyddad.
+    const int count = static_cast<int>(localIceRowMarks_.size());
+    if (!localIceResultSheet_ || localIceResultSheetRows_ != count) {
+        if (!localIceResultHost_)
+            localIceResultHost_ = std::make_unique<LocalIceSheetHost>(*this, false);
+        kalkyl::sheetgrid::SheetShape shape;
+        shape.rowCount = count;
+        shape.columnCount = 5;
+        shape.firstColumn = 0;
+        shape.headerTakesRow = false;
+        shape.skipRow = [](int) { return false; };
+        shape.isInput = [](int, int) { return false; };
+        shape.accept = [](int, int, const std::string&) -> std::optional<std::string> { return std::nullopt; };
+        shape.columnName = [](int) { return std::string(); };
+        localIceResultSheet_ = std::make_unique<kalkyl::sheetgrid::SheetGrid>(lisResultatGrid, std::move(shape), *localIceResultHost_);
+        localIceResultSheetRows_ = count;
+    }
+    localIceResultSheet_->setReadOnly(true);
+    localIceResultSheet_->paintAll();
+}
+
+// Knapparna, radioknapparna, rullistorna och anteckningen: tända efter valet, avstängda
+// skrivskyddat. Linberäkningen kan bara väljas för en manuell beräkning.
+void MainWindow::updateLocalIceButtons()
+{
+    const int selected = selectedLocalIceIndex();
+    const bool has = selected >= 0;
+    const bool write = !readOnly();
+    const bool manual = has && localIceCalcs_[static_cast<std::size_t>(selected)].kind == lic::Kind::Manual;
+    setOn(lisSpannDrop, write && !localIceSpans_.empty());
+    setOn(lisLaggTillBtn, write && lisSpannDrop.selectedIndex() >= 0);
+    setOn(lisNyManuellBtn, write);
+    setOn(lisKopieraBtn, has && write);
+    setOn(lisTaBortBtn, has && write);
+    setOn(lisLinDrop, manual && write);
+    setOn(lisNyRadio, has && write);
+    setOn(lisExcelRadio, has && write);
+    setOn(lisAnteckning, has && write);
+}
+
+// Sparar posten och läser om fliken. Ett fel visas (ett spann som försvunnit eller redan har en
+// beräkning i statusraden, andra fel i en ruta). Svarar med id:t, eller 0 vid fel.
+std::int64_t MainWindow::saveLocalIce(const lic::StoredCalc& calc)
+{
+    const auto saved = pdb::saveLocalIceCalc(*project_, calc);
+    if (!saved) {
+        const auto code = saved.error().code;
+        if (code == kalkyl::core::ErrorCode::NotFound || code == kalkyl::core::ErrorCode::Invalid) {
+            setPoleStatus(saved.error().message);
+        } else {
+            gfx::log("Lokal islast kunde inte sparas: %s", saved.error().detail.c_str());
+            glaze::messageBox(*this, "Lokal islast kunde inte sparas." + kNl + saved.error().message, "Kalkyl",
+                              glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
+        }
+        refreshLocalIce();
+        return 0;
+    }
+    updateTitle();
+    localIceSelected_ = saved.value();
+    refreshLocalIce();
+    return saved.value();
+}
+
+// Väljer fliken och skapar spannets automatiska beräkning, eller väljer den som redan finns.
+// Skrivskyddat skapas ingen ny.
+void MainWindow::showLocalIceFor(kalkyl::lineheight::SpanKey span)
+{
+    commitEdits();
+    flikar.setSelectedIndex(flikar.pageIndex(lisSida));
+    refreshLocalIce();
+    for (const auto& calc : localIceCalcs_) {
+        if (calc.kind == lic::Kind::Automatic && kalkyl::lineheight::spanKey(calc.rowA, calc.rowB) == span) {
+            localIceSelected_ = calc.id;
+            refreshLocalIce();
+            return;
+        }
+    }
+    if (readOnly()) {
+        setPoleStatus("Projektet är skrivskyddat, så beräkningen kan inte läggas till.");
+        return;
+    }
+    lic::StoredCalc calc;
+    calc.kind = lic::Kind::Automatic;
+    calc.rowA = span.a;
+    calc.rowB = span.b;
+    calc.mode = lic::CalcMode::New;
+    saveLocalIce(calc);
+}
+
+// Islastkartan: standardens text och den schematiska kartan i samma fönster som PM:en.
+void MainWindow::showLocalIceMap()
+{
+    LineCalcInfoDialog dlg;
+    dlg.setDocument("Lokal islast per lina", kalkyl::res::kLocalIceMapMd);
+    dlg.run(*this);
+}
+
+// Rullistan med spann: har spannet en beräkning väljs den i listan.
+void MainWindow::lisSpannDropChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (localIceFilling_)
+        return;
+    const int index = lisSpannDrop.selectedIndex();
+    if (index >= 0 && static_cast<std::size_t>(index) < localIceSpans_.size()) {
+        const auto& key = localIceSpans_[static_cast<std::size_t>(index)].key;
+        for (const auto& calc : localIceCalcs_)
+            if (calc.kind == lic::Kind::Automatic && kalkyl::lineheight::spanKey(calc.rowA, calc.rowB) == key)
+                localIceSelected_ = calc.id;
+    }
+    refreshLocalIce();
+}
+
+// Lägg till spannet: skapar spannets automatiska beräkning eller väljer den som redan finns.
+void MainWindow::lisLaggTillBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    const int index = lisSpannDrop.selectedIndex();
+    if (index < 0 || static_cast<std::size_t>(index) >= localIceSpans_.size())
+        return;
+    showLocalIceFor(localIceSpans_[static_cast<std::size_t>(index)].key);
+}
+
+// Ny manuell beräkning: förvalen, och faslinans linberäkning efter ombyggnad när den finns.
+void MainWindow::lisNyManuellBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    commitEdits();
+    if (readOnly())
+        return;
+    lic::StoredCalc calc;
+    calc.kind = lic::Kind::Manual;
+    calc.mode = lic::CalcMode::New;
+    const std::string key = pdb::lineCalcDocKey(Wire::Phase, Stage::After);
+    for (const auto& lc : lineCalcs_)
+        if (std::find(lc.docKeys.begin(), lc.docKeys.end(), key) != lc.docKeys.end())
+            calc.lineCalcId = lc.id;
+    saveLocalIce(calc);
+}
+
+// Kopiera: en manuell kopia med värdena som gäller. En automatisk beräkning blir en manuell kopia.
+void MainWindow::lisKopieraBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    commitEdits();
+    const int selected = selectedLocalIceIndex();
+    if (selected < 0 || readOnly())
+        return;
+    const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+    const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+    std::optional<std::int64_t> lineCalcId = calc.lineCalcId;
+    if (calc.kind == lic::Kind::Automatic)
+        lineCalcId = ev.lineCalc ? std::optional<std::int64_t>(ev.lineCalc->id) : std::nullopt;
+    lic::StoredCalc copy = lic::copyOf(calc, ev.effective, lineCalcId, ev.linked);
+    copy.id = 0;
+    saveLocalIce(copy);
+}
+
+// Ta bort: frågar och tar sedan bort den valda beräkningen.
+void MainWindow::lisTaBortBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    commitEdits();
+    const int selected = selectedLocalIceIndex();
+    if (selected < 0 || readOnly())
+        return;
+    const auto& calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+    const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+    const std::string what = calc.kind == lic::Kind::Automatic
+                                 ? "Lokal islast för spannet " + ev.linked.spanLabel
+                                 : std::string("den manuella beräkningen") + (calc.note.empty() ? "" : " " + calc.note);
+    if (glaze::messageBox(*this, "Ta bort " + what + " ur projektet?", "Ta bort beräkning",
+                          glaze::MessageBoxButtons::YesNo, glaze::MessageBoxType::Warning) != glaze::DialogResult::Yes)
+        return;
+    const auto done = pdb::removeLocalIceCalc(*project_, calc.id);
+    if (!done) {
+        gfx::log("Lokal islast kunde inte tas bort: %s", done.error().detail.c_str());
+        glaze::messageBox(*this, done.error().message, "Kalkyl", glaze::MessageBoxButtons::OK, glaze::MessageBoxType::Error);
+    } else {
+        updateTitle();
+    }
+    localIceSelected_ = 0;
+    refreshLocalIce();
+}
+
+// Valet i listan ändrades: Indata, Underlag och Resultat visar den valda beräkningen.
+void MainWindow::lisListaSelectionChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    if (localIceFilling_)
+        return;
+    const auto rows = lisLista.selectedRows();
+    if (rows.empty() || rows.front() < 0 || static_cast<std::size_t>(rows.front()) >= localIceListIds_.size())
+        return;
+    localIceSelected_ = localIceListIds_[static_cast<std::size_t>(rows.front())];
+    localIceFilling_ = true;
+    fillLocalIceSpanDrop();
+    fillLocalIceDetail();
+    localIceFilling_ = false;
+}
+
+// Linberäkningen för en manuell beräkning.
+void MainWindow::lisLinDropChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    const int selected = selectedLocalIceIndex();
+    if (localIceFilling_ || readOnly() || selected < 0)
+        return;
+    lic::StoredCalc calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+    if (calc.kind != lic::Kind::Manual)
+        return;
+    const int index = lisLinDrop.selectedIndex();
+    calc.lineCalcId.reset();
+    if (index > 0 && static_cast<std::size_t>(index) < localIceLineIds_.size())
+        calc.lineCalcId = localIceLineIds_[static_cast<std::size_t>(index)];
+    if (calc != localIceCalcs_[static_cast<std::size_t>(selected)])
+        saveLocalIce(calc);
+}
+
+// Läget Ny eller Excel sparas direkt, och beräkningen räknas om i det nya läget.
+void MainWindow::lisLageChanged(glaze::Widget*, glaze::ChangeArgs&)
+{
+    const int selected = selectedLocalIceIndex();
+    if (localIceFilling_ || readOnly() || selected < 0)
+        return;
+    lic::StoredCalc calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+    calc.mode = lisExcelRadio.isChecked() ? lic::CalcMode::Excel : lic::CalcMode::New;
+    if (calc != localIceCalcs_[static_cast<std::size_t>(selected)])
+        saveLocalIce(calc);
+}
+
+// i-knappen vid lägena: PM:et om avstegen från Excel-arket.
+void MainWindow::lisLageInfoBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    LineCalcInfoDialog dlg;
+    dlg.setDocument("Lokal islast och Excel-arket", kalkyl::res::kLocalIceExcelMd);
+    dlg.run(*this);
+}
+
+// Islastkarta: öppnar kartan, också skrivskyddat och utan vald beräkning.
+void MainWindow::lisIslastInfoBtnClicked(glaze::Widget*, glaze::ClickArgs&)
+{
+    showLocalIceMap();
+}
+
+// En cell i Indata sparades. Kolumn Värde blir ett eget värde, och kolumn Källa väljer källan.
+// En oförändrad text i ett dämpat värde gör det inte eget.
+void MainWindow::lisIndataGridCommitted(glaze::Widget*, glaze::CellChangeArgs& e)
+{
+    const int selected = selectedLocalIceIndex();
+    if (localIceFilling_ || readOnly() || selected < 0 || e.row < 0 ||
+        static_cast<std::size_t>(e.row) >= localIceFields_.size())
+        return;
+    const auto r = static_cast<std::size_t>(e.row);
+    const lic::Field field = localIceFields_[r];
+    const auto& ev = localIceEvaluations_[static_cast<std::size_t>(selected)];
+    const lic::FieldValue& current = ev.effective.fields[static_cast<std::size_t>(lisFieldRow(field))];
+    if (e.column == kLisValueColumn) {
+        const std::string text = lisIndataGrid.cell(e.row, e.column);
+        if (r < localIceDim_.size() && localIceDim_[r] && text == showNumber(current.text))
+            return;
+        applyLocalIceEdits({{e.row, e.column, text}});
+        return;
+    }
+    if (e.column != kLisSourceColumn || r >= localIceChoices_.size())
+        return;
+    const std::string chosen = lisIndataGrid.cell(e.row, e.column);
+    const auto& choices = localIceChoices_[r];
+    const auto found = std::find(choices.begin(), choices.end(), chosen);
+    if (found == choices.end())
+        return;
+    lic::StoredCalc calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+    lic::chooseSource(calc, field, static_cast<int>(found - choices.begin()), current,
+                      lic::hasByggPmIce(calc.kind, ev.linked));
+    if (calc != localIceCalcs_[static_cast<std::size_t>(selected)])
+        saveLocalIce(calc);
+    else
+        refreshLocalIce();
+}
+
+// Tangenterna i Indata: Excel-beteendet (kopiera, klistra in, Delete).
+void MainWindow::lisIndataGridKeyDown(glaze::Widget*, glaze::KeyArgs& e)
+{
+    if (localIceInputSheet_)
+        localIceInputSheet_->keyDown(e);
+}
+
+// Musen i Indata: markeringen.
+void MainWindow::lisIndataGridMouseUp(glaze::Widget*, glaze::MouseArgs& e)
+{
+    if (localIceInputSheet_)
+        localIceInputSheet_->mouseUp(e);
+}
+
+// Snabbmenyn i Indata: kopiera, klistra in, töm och Islastkarta på islastens rad.
+void MainWindow::lisIndataGridContextMenu(glaze::Widget*, glaze::ContextMenuArgs& e)
+{
+    if (localIceInputSheet_)
+        localIceInputSheet_->contextMenu(e);
+}
+
+// Anteckningen sparas när fältet lämnas.
+void MainWindow::lisAnteckningCommitted(glaze::Widget*, glaze::ChangeArgs&)
+{
+    const int selected = selectedLocalIceIndex();
+    if (localIceFilling_ || readOnly() || selected < 0)
+        return;
+    lic::StoredCalc calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+    calc.note = lisAnteckning.text();
+    if (calc != localIceCalcs_[static_cast<std::size_t>(selected)])
+        saveLocalIce(calc);
+}
+
+// Resultattabellen: markering och kopiering.
+void MainWindow::lisResultatGridKeyDown(glaze::Widget*, glaze::KeyArgs& e)
+{
+    if (localIceResultSheet_)
+        localIceResultSheet_->keyDown(e);
+}
+
+void MainWindow::lisResultatGridMouseUp(glaze::Widget*, glaze::MouseArgs& e)
+{
+    if (localIceResultSheet_)
+        localIceResultSheet_->mouseUp(e);
+}
+
+void MainWindow::lisResultatGridContextMenu(glaze::Widget*, glaze::ContextMenuArgs& e)
+{
+    if (localIceResultSheet_)
+        localIceResultSheet_->contextMenu(e);
+}
+
+// Ändrade värden i Indata (en cell, en inklistring eller Delete): varje text kontrolleras och blir
+// ett eget värde, och en tom text ger källan tillbaka. Den första texten som inte passar visas.
+void MainWindow::applyLocalIceEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits)
+{
+    const int selected = selectedLocalIceIndex();
+    if (readOnly() || selected < 0)
+        return;
+    lic::StoredCalc calc = localIceCalcs_[static_cast<std::size_t>(selected)];
+    std::string rejected;
+    for (const auto& edit : edits) {
+        if (edit.column != kLisValueColumn || edit.row < 0 || static_cast<std::size_t>(edit.row) >= localIceFields_.size())
+            continue;
+        const lic::Field field = localIceFields_[static_cast<std::size_t>(edit.row)];
+        if (!lic::setOwn(calc, field, edit.text) && rejected.empty())
+            rejected = std::string(lic::fieldLabel(field)) + ": " + char{34} + edit.text + char{34} + " är inget giltigt värde.";
+    }
+    if (!rejected.empty())
+        setPoleStatus(rejected + " Värdet ändrades inte.");
+    if (calc != localIceCalcs_[static_cast<std::size_t>(selected)])
+        saveLocalIce(calc);
+    else
+        refreshLocalIce();
+}
+
+// Kopians text: cellen som den visas.
+std::string MainWindow::LocalIceSheetHost::copyText(int row, int column) const
+{
+    return inputs_ ? window_.lisIndataGrid.cell(row, column) : window_.lisResultatGrid.cell(row, column);
+}
+
+// Cellens bakgrund. Indata: grått för ett värde som inte är eget. Resultat: som arket, kolumn 1 grå
+// och de andra orange på rad 0, 2, 4 …, med gul eller röd ton på en anmärkning.
+std::optional<gfx::Color> MainWindow::LocalIceSheetHost::baseColor(int row, int column) const
+{
+    if (inputs_) {
+        if (column == kLisValueColumn && row >= 0 && static_cast<std::size_t>(row) < window_.localIceDim_.size() &&
+            window_.localIceDim_[static_cast<std::size_t>(row)])
+            return kLisDim;
+        return std::nullopt;
+    }
+    if (column == 0)
+        return kLisGray;
+    if (column == kLisRemarkColumn && row >= 0 && static_cast<std::size_t>(row) < window_.localIceRowMarks_.size()) {
+        const int mark = window_.localIceRowMarks_[static_cast<std::size_t>(row)];
+        if (mark == 2)
+            return kLisError;
+        if (mark == 1)
+            return kLisWarn;
+    }
+    if (row % 2 == 0)
+        return kLisOrange;
+    return std::nullopt;
+}
+
+// Ändringarna från en inklistring, Delete eller Ctrl+X i Indata. Resultatet är skrivskyddat.
+void MainWindow::LocalIceSheetHost::applyEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits)
+{
+    if (inputs_)
+        window_.applyLocalIceEdits(edits);
+}
+
+// Snabbmenyn i Indata får Islastkarta… när markeringen omfattar islastens rad.
+void MainWindow::LocalIceSheetHost::addMenuItems(glaze::Menu& menu, const kalkyl::sheetgrid::CellRect& selection)
+{
+    if (!inputs_)
+        return;
+    const auto& fields = window_.localIceFields_;
+    const auto ice = std::find(fields.begin(), fields.end(), lic::Field::Ice);
+    const int iceRow = ice == fields.end() ? -1 : static_cast<int>(ice - fields.begin());
+    if (iceRow < 0 || selection.row0 > iceRow || selection.row1 < iceRow)
+        return;
+    menu.addSeparator();
+    glaze::MenuItem& item = menu.addItem("Islastkarta…");
+    item.onClick = [this] { window_.showLocalIceMap(); };
+}
+
+// Statusraden får SheetGrids meddelanden.
+void MainWindow::LocalIceSheetHost::showStatus(const std::string& text)
+{
+    window_.setPoleStatus(text);
 }

@@ -12,6 +12,7 @@ Beroendena går åt ett håll: `core` ← `platform` ← `db` ← `systemdb`/`pr
 `autoMode` beror på `poleTable` och `anCalc`; `poleView` beror på `poleTable`, `autoMode` och `tableText`; `poleGrid` beror på `glaze`, `sheetGrid`, `poleTable`, `autoMode`, `tableText` och `poleView`.
 `lineHeight` beror på `poleTable` (PUBLIC) och `poleView` och `tableText`; `lineHeightSheet` beror på `glaze` och `lineHeight`, och `projectdb` beror också på `lineHeight`. `clashGeometryView` beror bara på `glaze`.
 `clashCalc` beror på `lineCalc`, `lineHeight` och `poleTable` (PUBLIC) och `poleView`, `autoMode` och `tableText` (PRIVATE), och `projectdb` beror också på `clashCalc`.
+`localIceCalc` beror på `lineCalc` (PUBLIC) och `tableText` (PRIVATE), och `projectdb` beror också på `localIceCalc`.
 `clashReportSheet` beror på `glaze`, `clashCalc` och `tableText`, och `clashSceneView` beror på `glaze` och `clashCalc`.
 `sheetGrid` beror på `glaze` och `tableText`.
 `xlsx` beror på `core`, `platform` och miniz (`kalkyl_miniz`); `poleImport` beror på `xlsx`, `poleTable`, `autoMode` och `tableText`.
@@ -32,6 +33,7 @@ exporterar `libs/` som include-katalog. Namnrymderna heter `kalkyl::core`, `kalk
 | `poleView/` | Vyn av Stolptabell efter som rena funktioner: filtret Förändrade ±2, det ändrade området, de grå raderna, rullningsmålet och infotexten (`kalkyl_poleview`) |
 | `lineHeight/` | Fliken Linhöjder som rena funktioner: spannen på radernas id, blocken, medelvärdena (exakt i decimaltext), det som ska stå kvar när efter ändras, bladets celler, färger och texter (`kalkyl_lineheight`) |
 | `lineCalc/` | Linberäkningen enligt arket Linberäkning och lastfallsmallarna som rena funktioner (`kalkyl_linecalc`) |
+| `localIceCalc/` | Lokal islast som rena funktioner: skillnadskraften på hängkedjan intill ett isbelagt spann i lägena Excel och Ny, källorna (Sammanslagningen, spannet, normalspannet, ByggPM och förvalen), valideringen och texterna (`kalkyl_localicecalc`) |
 | `clashCalc/` | Sammanslagningen som rena funktioner: avstånden fas–fas och fas–topp per spann i lägena Excel och Ny, listan med stolpar, stolparnas status, spannen, signaturen och SvK-geometrierna (`kalkyl_clashcalc`) |
 | `platform/` | Win32-nära hjälpmedel: text, system, filer, låsfil och filassociation (`kalkyl_platform`) |
 | `xlsx/` | Excelfiler: celler, delade strängar, talformat och sammanslagningar ur .xlsx och .xlsm med miniz, utan makron (`kalkyl_xlsx`, och `kalkyl_miniz` för zip-källorna) |

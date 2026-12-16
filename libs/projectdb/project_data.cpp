@@ -1488,6 +1488,18 @@ VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
     return {};
 }
 
+// Nollar länken i en manuell Lokal islast när linberäkningen den pekar på inte finns längre. Körs sist i
+// varje transaktion som kan ta bort rader i line_calc. En automatisk linberäkning som återskapas med
+// samma id i samma transaktion behåller sin länk, eftersom raden då finns igen vid körningen.
+Result<void> pruneLocalIceLinks(db::Database& d)
+{
+    return run(d, R"sql(
+UPDATE local_ice_calc SET line_calc_id = NULL
+ WHERE line_calc_id IS NOT NULL AND line_calc_id NOT IN (SELECT id FROM line_calc)
+)sql",
+               {});
+}
+
 // Håller de automatiska beräkningarna aktuella (planen 6.4). För varje skede och lina tas raderna
 // i normal_span och line_calc bort när linan inte är aktiv, och annars skapas eller uppdateras de
 // ur stolptabellen och sträckan. Körs sist i varje skrivning som ändrar det som den läser:
@@ -1534,7 +1546,7 @@ Result<void> syncAutoCalcs(db::Database& d, const std::string& now)
                 return r;
         }
     }
-    return {};
+    return pruneLocalIceLinks(d);
 }
 
 // Lägger aₙ för normalspannsraderna i sources.normalSpans, sorterade på nyckel. En tagen rad
@@ -2206,7 +2218,9 @@ Result<void> removeLineCalc(ProjectDb& p, std::int64_t id)
     return write(p, [&](db::Database& d) -> Result<void> {
         if (auto g = guardCalcId(d, id, Guard::Remove); !g)
             return g;
-        return run(d, "DELETE FROM line_calc WHERE id = ?1", {id});
+        if (auto r = run(d, "DELETE FROM line_calc WHERE id = ?1", {id}); !r)
+            return r;
+        return pruneLocalIceLinks(d);
     });
 }
 
@@ -2471,6 +2485,111 @@ Arg textOrNull(const std::string& text)
     return text.empty() ? Arg{nullptr} : Arg{std::string_view(text)};
 }
 
+// Kolumnerna i local_ice_calc i den ordning readLocalIceCalc läser dem.
+constexpr std::string_view kLocalIceColumns =
+    "id, kind, row_a, row_b, line_calc_id, mode, note, chain_length_m, chain_mass_kg, min_span_m, "
+    "max_span_m, step_m, ice_n_per_m, span_count, span_count_from_normal_span, created_utc, modified_utc";
+
+// Felet när en rad i local_ice_calc har ett okänt slag eller läge.
+Error localIceCorrupt()
+{
+    return makeError(ErrorCode::Invalid, "Lokal islast i projektfilen är skadad.");
+}
+
+// Läser en rad ur local_ice_calc (kolumnerna i kLocalIceColumns). NULL i ett talfält blir tom text,
+// och ett okänt slag eller läge ger Invalid.
+Result<localicecalc::StoredCalc> readLocalIceCalc(const db::Statement& s)
+{
+    localicecalc::StoredCalc calc;
+    calc.id = s.integer(0);
+    const std::string kind = s.text(1);
+    if (kind == "automatic")
+        calc.kind = localicecalc::Kind::Automatic;
+    else if (kind == "manual")
+        calc.kind = localicecalc::Kind::Manual;
+    else
+        return localIceCorrupt();
+    if (!s.isNull(2))
+        calc.rowA = s.integer(2);
+    if (!s.isNull(3))
+        calc.rowB = s.integer(3);
+    if (!s.isNull(4))
+        calc.lineCalcId = s.integer(4);
+    const auto mode = parseMode(s.text(5));
+    if (!mode)
+        return localIceCorrupt();
+    calc.mode = *mode;
+    calc.note = s.text(6);
+    calc.own.chainLengthM = s.text(7);
+    calc.own.chainMassKg = s.text(8);
+    calc.own.minSpanM = s.text(9);
+    calc.own.maxSpanM = s.text(10);
+    calc.own.stepM = s.text(11);
+    calc.own.iceNPerM = s.text(12);
+    calc.own.spanCount = s.text(13);
+    calc.spanCountFromNormalSpan = s.integer(14) != 0;
+    calc.createdUtc = s.text(15);
+    calc.modifiedUtc = s.text(16);
+    return calc;
+}
+
+// Läser alla Lokal islast-beräkningar: de automatiska i Stolptabell efters ordning (spannen ur
+// lineheight::afterSpans), sedan de manuella och de automatiska utan spann efter id.
+Result<std::vector<localicecalc::StoredCalc>> readLocalIceCalcs(db::Database& d)
+{
+    const std::string sql = "SELECT " + std::string(kLocalIceColumns) + " FROM local_ice_calc ORDER BY id";
+    auto stmt = prepared(d, sql, {});
+    if (!stmt)
+        return stmt.error();
+    std::vector<localicecalc::StoredCalc> all;
+    while (true) {
+        auto step = stmt.value().step();
+        if (!step)
+            return step.error();
+        if (!step.value())
+            break;
+        auto calc = readLocalIceCalc(stmt.value());
+        if (!calc)
+            return calc.error();
+        all.push_back(std::move(calc.value()));
+    }
+    auto rows = readPoles(d, Stage::After);
+    if (!rows)
+        return rows.error();
+    const std::vector<lineheight::SpanKey> spans = lineheight::afterSpans(rows.value());
+    // Platsen i spannslistan; automatiska utan spann och manuella hamnar efter alla.
+    const auto place = [&](const localicecalc::StoredCalc& c) -> std::size_t {
+        if (c.kind != localicecalc::Kind::Automatic)
+            return spans.size();
+        const auto at = std::find(spans.begin(), spans.end(), lineheight::SpanKey{c.rowA, c.rowB});
+        return static_cast<std::size_t>(at - spans.begin());
+    };
+    std::stable_sort(all.begin(), all.end(), [&](const auto& x, const auto& y) { return place(x) < place(y); });
+    return all;
+}
+
+// Håller local_ice_calc lika med raderna i Stolptabell efter: en automatisk beräkning vars spann inte
+// längre finns bland lineheight::afterSpans tas bort. Kvarvarande poster skrivs aldrig om.
+Result<void> pruneLocalIceCalcs(db::Database& d)
+{
+    auto rows = readPoles(d, Stage::After);
+    if (!rows)
+        return rows.error();
+    auto stored = readLocalIceCalcs(d);
+    if (!stored)
+        return stored.error();
+    const std::vector<lineheight::SpanKey> spans = lineheight::afterSpans(rows.value());
+    for (const localicecalc::StoredCalc& calc : stored.value()) {
+        if (calc.kind != localicecalc::Kind::Automatic)
+            continue;
+        if (std::find(spans.begin(), spans.end(), lineheight::SpanKey{calc.rowA, calc.rowB}) != spans.end())
+            continue;
+        if (auto r = run(d, "DELETE FROM local_ice_calc WHERE id = ?1", {calc.id}); !r)
+            return r;
+    }
+    return {};
+}
+
 // Sant när texten är kanonisk decimaltext enligt fältets regel (eller tom).
 bool isAcceptedValue(clashcalc::Field field, const std::string& text)
 {
@@ -2517,6 +2636,8 @@ Result<void> setPoles(ProjectDb& p, Stage stage, const std::vector<poletable::Po
             if (auto pruned = pruneClashPoles(d); !pruned)
                 return pruned;
             if (auto pruned = pruneClashSpans(d); !pruned)
+                return pruned;
+            if (auto pruned = pruneLocalIceCalcs(d); !pruned)
                 return pruned;
         }
         return syncAutoCalcs(d, platform::nowUtcIso());
@@ -2593,6 +2714,8 @@ SELECT position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av, av, p
         if (auto r = run(d, "DELETE FROM clash_pole", {}); !r)
             return r;
         if (auto r = run(d, "DELETE FROM clash_span", {}); !r)
+            return r;
+        if (auto r = run(d, "DELETE FROM local_ice_calc WHERE kind = 'automatic'", {}); !r)
             return r;
         if (auto r = run(d, "DELETE FROM auto_mode WHERE stage = 'after'", {}); !r)
             return r;
@@ -3117,6 +3240,390 @@ clashcalc::DocLines clashLines(const DocLineSources& docs)
         out.bundle = clashcalc::Bundle::Duplex;
     else if (configuration == "Triplex")
         out.bundle = clashcalc::Bundle::Triplex;
+    return out;
+}
+
+namespace {
+
+// Platsen för raden med id i Stolptabell efter, eller -1.
+int rowIndexOf(const std::vector<poletable::PoleRow>& rows, std::int64_t id)
+{
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (rows[i].id == id)
+            return static_cast<int>(i);
+    return -1;
+}
+
+// Spannlängden på raden: Spannlängd föreg. när den är ifylld, annars längden ur koordinaterna
+// (coordinates är automode::coordinateSpans för alla rader).
+std::optional<double> spanLengthAt(const std::vector<poletable::PoleRow>& rows,
+                                   const std::vector<std::optional<double>>& coordinates, int index)
+{
+    if (index < 0 || static_cast<std::size_t>(index) >= rows.size())
+        return std::nullopt;
+    const auto typed = poletable::numberValue(rows[static_cast<std::size_t>(index)], poletable::kSpan);
+    if (typed)
+        return typed;
+    return static_cast<std::size_t>(index) < coordinates.size() ? coordinates[static_cast<std::size_t>(index)]
+                                                                 : std::nullopt;
+}
+
+// "ST0102–ST0103" (tankstreck) för två Stolpnr.
+std::string spanLabelOf(const std::string& a, const std::string& b)
+{
+    return a + "–" + b;
+}
+
+// Kontrollerar en beräkning före sparning (planen 10.2): slaget stämmer med de fält som är satta, och
+// varje eget tal är tomt eller kanonisk text enligt fältets regel.
+Result<void> checkLocalIce(const localicecalc::StoredCalc& calc)
+{
+    const bool automatic = calc.kind == localicecalc::Kind::Automatic;
+    if (automatic && (calc.rowA <= 0 || calc.rowA >= calc.rowB || calc.lineCalcId))
+        return makeError(ErrorCode::Invalid, "Spannet för Lokal islast är ogiltigt.");
+    if (!automatic && (calc.rowA != 0 || calc.rowB != 0 || calc.spanCountFromNormalSpan))
+        return makeError(ErrorCode::Invalid, "En manuell Lokal islast har inga rader i Stolptabell efter.");
+    for (const localicecalc::Field field : localicecalc::kInputFields) {
+        const std::string& text = localicecalc::textOf(calc.own, field);
+        if (!text.empty() && localicecalc::acceptField(field, text) != std::optional<std::string>(text))
+            return makeError(ErrorCode::Invalid,
+                             "Lokal islast har ett ogiltigt tal i ”" + std::string(localicecalc::fieldLabel(field)) +
+                                 "”.");
+    }
+    return {};
+}
+
+// Antalet rader i local_ice_calc med spannet (row_a, row_b) utom beräkningen id.
+Result<bool> spanTaken(db::Database& d, std::int64_t rowA, std::int64_t rowB, std::int64_t id)
+{
+    auto found = firstInt(d, "SELECT id FROM local_ice_calc WHERE row_a = ?1 AND row_b = ?2 AND id <> ?3",
+                          {rowA, rowB, id});
+    if (!found)
+        return found.error();
+    return found.value().has_value();
+}
+
+// Hämtar det en automatisk beräkning behöver ur källorna (planen 6.2 och 6.4): spannets etikett och
+// längd, kedjan ur Sammanslagningen, faslinans normalspann och ByggPM-värdet för islasten. En manuell
+// beräkning får en tom Linked.
+localicecalc::Linked localIceLinked(const LocalIceSources& s, const localicecalc::StoredCalc& calc)
+{
+    localicecalc::Linked linked;
+    if (calc.kind != localicecalc::Kind::Automatic)
+        return linked;
+
+    // Spannets rader i tabellens ordning: första raden först, sedan raden med spannlängden.
+    const int ia = rowIndexOf(s.after, calc.rowA);
+    const int ib = rowIndexOf(s.after, calc.rowB);
+    const int first = std::min(ia, ib);
+    const int second = std::max(ia, ib);
+    const bool found = ia >= 0 && ib >= 0;
+    std::string firstPole;
+    std::string secondPole;
+    if (found) {
+        firstPole = s.after[static_cast<std::size_t>(first)].pole;
+        secondPole = s.after[static_cast<std::size_t>(second)].pole;
+        linked.spanLabel = spanLabelOf(firstPole, secondPole);
+        linked.spanM = spanLengthAt(s.after, automode::coordinateSpans(s.after), second);
+    }
+
+    // Kedjan: spannets två rader i Sammanslagningen.
+    std::vector<localicecalc::PoleChains> chains;
+    for (const clashcalc::StoredPole& pole : s.clashPoles) {
+        if (pole.rowId != calc.rowA && pole.rowId != calc.rowB)
+            continue;
+        localicecalc::PoleChains entry;
+        const int at = rowIndexOf(s.after, pole.rowId);
+        entry.pole = at >= 0 ? s.after[static_cast<std::size_t>(at)].pole : std::string();
+        entry.suspension = pole.chain == clashcalc::Chain::Suspension;
+        for (std::size_t i = 0; i < 3; ++i) {
+            entry.lengthM[i] = pole.chainLengthM[i];
+            entry.massKg[i] = pole.chainWeightKg[i];
+        }
+        chains.push_back(std::move(entry));
+    }
+    linked.chain = localicecalc::chainFromPoles(chains);
+
+    // Faslinans normalspann efter ombyggnad: antalet spann och om spannet ligger i det.
+    const std::string key = normalSpanDocKey(Wire::Phase, Stage::After);
+    const NormalSpan* normal = nullptr;
+    for (const NormalSpan& ns : s.normalSpans)
+        if (std::find(ns.docKeys.begin(), ns.docKeys.end(), key) != ns.docKeys.end())
+            normal = &ns;
+    if (!normal) {
+        linked.normalSpanIssue = "Dokumentation visar inget normalspann för faslinan efter ombyggnad.";
+    } else {
+        const ancalc::SpanCalculation calculated = calculateSpan(*normal);
+        if (!calculated.result) {
+            linked.normalSpanIssue = "Normalspannet räknas inte: " +
+                                     (calculated.issues.empty() ? std::string("Normalspannet har fel.")
+                                                                : calculated.issues.front().message);
+        } else {
+            linked.normalSpanCount = calculated.result->spanCount;
+            linked.normalSpanLabel = spanLabelOf(calculated.result->fromPole, calculated.result->toPole);
+            // Spannet ligger i normalspannet när de två Stolpnr står intill varandra i dess stolpar.
+            if (found) {
+                std::vector<std::string> names;
+                for (const ancalc::SpanPole& pole : normal->poles)
+                    if (!isEmptyPole(pole))
+                        names.push_back(tabletext::trimmed(pole.pole));
+                bool adjacent = false;
+                const std::string a = tabletext::trimmed(firstPole);
+                const std::string b = tabletext::trimmed(secondPole);
+                for (std::size_t i = 0; i + 1 < names.size(); ++i)
+                    if (names[i] == a && names[i + 1] == b)
+                        adjacent = true;
+                linked.spanInNormalSpan = adjacent;
+            }
+        }
+    }
+
+    // Lokal islast i Dokumentation som den står.
+    for (const DocValue& v : s.docs.values)
+        if (v.key == kLocalIceDocKey)
+            linked.byggPmIceText = v.value;
+    return linked;
+}
+
+// Lägger till en upplysning om beräkningens koppling (linberäkningen).
+void addLinkIssue(std::vector<localicecalc::Issue>& issues, localicecalc::IssueKind kind, localicecalc::Field field,
+                  std::string message)
+{
+    localicecalc::Issue issue;
+    issue.kind = kind;
+    issue.field = field;
+    issue.message = std::move(message);
+    issues.push_back(std::move(issue));
+}
+
+} // namespace
+
+// Läser alla Lokal islast-beräkningar: de automatiska i tabellens ordning, sedan de manuella.
+Result<std::vector<localicecalc::StoredCalc>> localIceCalcs(ProjectDb& p)
+{
+    return readLocalIceCalcs(p.local());
+}
+
+// Läser en beräkning på id. Tomt svar när id saknas.
+Result<std::optional<localicecalc::StoredCalc>> localIceCalc(ProjectDb& p, std::int64_t id)
+{
+    const std::string sql = "SELECT " + std::string(kLocalIceColumns) + " FROM local_ice_calc WHERE id = ?1";
+    auto stmt = prepared(p.local(), sql, {id});
+    if (!stmt)
+        return stmt.error();
+    auto step = stmt.value().step();
+    if (!step)
+        return step.error();
+    if (!step.value())
+        return std::optional<localicecalc::StoredCalc>{};
+    auto calc = readLocalIceCalc(stmt.value());
+    if (!calc)
+        return calc.error();
+    return std::optional<localicecalc::StoredCalc>{std::move(calc.value())};
+}
+
+// Sparar en ny eller befintlig beräkning i en transaktion. Slag och tal kontrolleras först, sedan att
+// en automatisk beräknings rader är grannar i Stolptabell efter och att spannet är ledigt (planen 10.2).
+// Tiderna sätts här, och en befintlig beräknings tid för skapandet står kvar.
+Result<std::int64_t> saveLocalIceCalc(ProjectDb& p, const localicecalc::StoredCalc& calc)
+{
+    std::int64_t savedId = calc.id;
+    auto done = write(p, [&](db::Database& d) -> Result<void> {
+        if (auto c = checkLocalIce(calc); !c)
+            return c;
+        if (calc.kind == localicecalc::Kind::Automatic) {
+            auto rows = readPoles(d, Stage::After);
+            if (!rows)
+                return rows.error();
+            const std::vector<lineheight::SpanKey> spans = lineheight::afterSpans(rows.value());
+            if (std::find(spans.begin(), spans.end(), lineheight::SpanKey{calc.rowA, calc.rowB}) == spans.end())
+                return makeError(ErrorCode::NotFound, "Spannet finns inte längre i Stolptabell efter.");
+            auto taken = spanTaken(d, calc.rowA, calc.rowB, calc.id);
+            if (!taken)
+                return taken.error();
+            if (taken.value())
+                return makeError(ErrorCode::Invalid, "Spannet har redan en Lokal islast.");
+        }
+        if (calc.id != 0) {
+            auto kind = firstText(d, "SELECT kind FROM local_ice_calc WHERE id = ?1", {calc.id});
+            if (!kind)
+                return kind.error();
+            if (!kind.value())
+                return makeError(ErrorCode::NotFound, "Lokal islast finns inte längre i projektet.");
+            if (*kind.value() != (calc.kind == localicecalc::Kind::Automatic ? "automatic" : "manual"))
+                return makeError(ErrorCode::Invalid, "En Lokal islast kan inte byta slag.");
+        }
+
+        const std::string now = platform::nowUtcIso();
+        const bool automatic = calc.kind == localicecalc::Kind::Automatic;
+        const localicecalc::InputText& own = calc.own;
+        if (auto r = run(d, R"sql(
+INSERT INTO local_ice_calc(id, kind, row_a, row_b, line_calc_id, mode, note, chain_length_m, chain_mass_kg,
+                           min_span_m, max_span_m, step_m, ice_n_per_m, span_count,
+                           span_count_from_normal_span, created_utc, modified_utc)
+VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)
+ON CONFLICT(id) DO UPDATE SET
+    row_a = excluded.row_a, row_b = excluded.row_b, line_calc_id = excluded.line_calc_id,
+    mode = excluded.mode, note = excluded.note, chain_length_m = excluded.chain_length_m,
+    chain_mass_kg = excluded.chain_mass_kg, min_span_m = excluded.min_span_m,
+    max_span_m = excluded.max_span_m, step_m = excluded.step_m, ice_n_per_m = excluded.ice_n_per_m,
+    span_count = excluded.span_count,
+    span_count_from_normal_span = excluded.span_count_from_normal_span,
+    modified_utc = excluded.modified_utc
+)sql",
+                         {calc.id == 0 ? Arg{nullptr} : Arg{calc.id},
+                          std::string_view(automatic ? "automatic" : "manual"),
+                          automatic ? Arg{calc.rowA} : Arg{nullptr}, automatic ? Arg{calc.rowB} : Arg{nullptr},
+                          calc.lineCalcId ? Arg{*calc.lineCalcId} : Arg{nullptr}, modeText(calc.mode),
+                          std::string_view(calc.note), textOrNull(own.chainLengthM), textOrNull(own.chainMassKg),
+                          textOrNull(own.minSpanM), textOrNull(own.maxSpanM), textOrNull(own.stepM),
+                          textOrNull(own.iceNPerM), textOrNull(own.spanCount),
+                          std::int64_t{calc.spanCountFromNormalSpan ? 1 : 0}, std::string_view(now)});
+            !r)
+            return r;
+        if (calc.id == 0) {
+            auto rowId = firstInt(d, "SELECT last_insert_rowid()", {});
+            if (!rowId)
+                return rowId.error();
+            savedId = rowId.value().value_or(0);
+        }
+        return {};
+    });
+    if (!done)
+        return done.error();
+    return savedId;
+}
+
+// Tar bort beräkningen. Ett saknat id är inget fel.
+Result<void> removeLocalIceCalc(ProjectDb& p, std::int64_t id)
+{
+    return write(p, [&](db::Database& d) -> Result<void> {
+        return run(d, "DELETE FROM local_ice_calc WHERE id = ?1", {id});
+    });
+}
+
+// Spannen i Stolptabell efter att välja bland: nyckeln, etiketten "ST0102–ST0103 (187,30 m)" (utan
+// längd när den saknas) och längden. Raderna tas i tabellens ordning och längden ur den senare raden.
+std::vector<LocalIceSpanChoice> localIceSpanChoices(const std::vector<poletable::PoleRow>& after)
+{
+    std::vector<LocalIceSpanChoice> choices;
+    const std::vector<std::optional<double>> coordinates = automode::coordinateSpans(after);
+    for (const lineheight::SpanKey& key : lineheight::afterSpans(after)) {
+        const int ia = rowIndexOf(after, key.a);
+        const int ib = rowIndexOf(after, key.b);
+        if (ia < 0 || ib < 0)
+            continue;
+        const int first = std::min(ia, ib);
+        const int second = std::max(ia, ib);
+        LocalIceSpanChoice choice;
+        choice.key = key;
+        choice.spanM = spanLengthAt(after, coordinates, second);
+        choice.label = spanLabelOf(after[static_cast<std::size_t>(first)].pole, after[static_cast<std::size_t>(second)].pole);
+        if (choice.spanM)
+            choice.label += " (" + tabletext::formatDecimal(*choice.spanM, 2) + " m)";
+        choices.push_back(std::move(choice));
+    }
+    return choices;
+}
+
+// Läser allt Lokal islast hämtar ur projektet, en gång per omräkning.
+Result<LocalIceSources> localIceSources(ProjectDb& p)
+{
+    LocalIceSources s;
+    auto after = poles(p, Stage::After);
+    if (!after)
+        return after.error();
+    s.after = std::move(after.value());
+    auto clash = clashPoles(p);
+    if (!clash)
+        return clash.error();
+    s.clashPoles = std::move(clash.value());
+    auto docs = docLineSources(p);
+    if (!docs)
+        return docs.error();
+    s.docs = std::move(docs.value());
+    auto calcs = lineCalcs(p);
+    if (!calcs)
+        return calcs.error();
+    s.lineCalcs = std::move(calcs.value());
+    auto spans = normalSpans(p);
+    if (!spans)
+        return spans.error();
+    s.normalSpans = std::move(spans.value());
+    return s;
+}
+
+// Räknar en beräkning mot källorna (planen 6 och 8): hämtar det kopplade, tar fram fältens värden,
+// väljer linberäkningen, löser upp och räknar den i beräkningens läge och räknar Lokal islast med
+// dess underlag. Upplysningarna ligger i ordningen kopplingen, källorna och beräkningen.
+LocalIceEvaluation evaluateLocalIce(const LocalIceSources& s, const localicecalc::StoredCalc& calc)
+{
+    using localicecalc::Field;
+    using localicecalc::IssueKind;
+    LocalIceEvaluation out;
+    out.linked = localIceLinked(s, calc);
+    out.effective = localicecalc::effectiveInput(calc, out.linked);
+
+    // Linberäkningen: faslinans efter ombyggnad i en automatisk beräkning, annars den valda.
+    std::vector<localicecalc::Issue> linkIssues;
+    const LineCalc* line = nullptr;
+    if (calc.kind == localicecalc::Kind::Automatic) {
+        const std::string key = lineCalcDocKey(Wire::Phase, Stage::After);
+        for (const LineCalc& lc : s.lineCalcs)
+            if (std::find(lc.docKeys.begin(), lc.docKeys.end(), key) != lc.docKeys.end())
+                line = &lc;
+        if (!line)
+            addLinkIssue(linkIssues, IssueKind::Missing, Field::Line,
+                         "Dokumentation visar ingen linberäkning för faslinan efter ombyggnad.");
+    } else if (!calc.lineCalcId) {
+        addLinkIssue(linkIssues, IssueKind::Missing, Field::Line, "Välj en linberäkning.");
+    } else {
+        for (const LineCalc& lc : s.lineCalcs)
+            if (lc.id == *calc.lineCalcId)
+                line = &lc;
+        if (!line)
+            addLinkIssue(linkIssues, IssueKind::Error, Field::Line, "Linberäkningen finns inte längre. Välj en annan.");
+    }
+
+    // Linberäkningen räknas i Lokal islasts läge, och den sparade beräkningen ändras inte.
+    if (line) {
+        out.lineCalc = *line;
+        linecalc::LineInput input = line->input;
+        input.mode = calc.mode;
+        const ResolvedLineInput resolved = resolveLineInput(input, line->docSource, s.docs);
+        const linecalc::LineCalculation calculated = calculateResolved(resolved);
+        out.lineInput = resolved.input;
+        if (calculated.result) {
+            out.basis = localicecalc::basisOf(resolved.input, *calculated.result);
+        } else {
+            for (const linecalc::LineIssue& issue : calculated.issues) {
+                if (issue.kind == linecalc::LineIssueKind::Warning)
+                    continue;
+                addLinkIssue(linkIssues, issue.kind, Field::Line, "Linberäkningen räknas inte: " + issue.message);
+                break;
+            }
+        }
+    }
+
+    if (out.basis)
+        out.calculation = localicecalc::calculateLocalIce(*out.basis, localicecalc::textOf(out.effective), calc.mode);
+
+    // Kopplingens upplysningar först, sedan källornas och sist beräkningens. En Missing för ett fält som
+    // källorna redan har en Missing för tas inte med två gånger.
+    std::vector<localicecalc::Issue> all = std::move(linkIssues);
+    all.insert(all.end(), out.effective.issues.begin(), out.effective.issues.end());
+    const std::size_t sourceCount = all.size();
+    for (const localicecalc::Issue& issue : out.calculation.issues) {
+        const bool repeated =
+            issue.kind == IssueKind::Missing && issue.row < 0 &&
+            std::any_of(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(sourceCount),
+                        [&](const localicecalc::Issue& other) {
+                            return other.kind == IssueKind::Missing && other.field == issue.field;
+                        });
+        if (!repeated)
+            all.push_back(issue);
+    }
+    out.calculation.issues = std::move(all);
     return out;
 }
 

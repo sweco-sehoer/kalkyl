@@ -813,6 +813,213 @@ void MainWindow::initializeComponent()
     smslSpannGrid.setColumnEditor(8, {glaze::DataGrid::Editor::None});
     smslSpannGrid.setColumnEditor(9, {glaze::DataGrid::Editor::None});
 
+    lisSida.name = "lisSida";
+    lisSida.setText("Lokal islast");
+
+    lisPanel.name = "lisPanel";
+    lisPanel.dock = glaze::Dock::Fill;
+
+    lisTopPanel.name = "lisTopPanel";
+    lisTopPanel.dock = glaze::Dock::Top;
+    lisTopPanel.height = 190;
+
+    lisMidPanel.name = "lisMidPanel";
+    lisMidPanel.dock = glaze::Dock::Top;
+    lisMidPanel.height = 330;
+
+    lisResultatPanel.name = "lisResultatPanel";
+    lisResultatPanel.dock = glaze::Dock::Fill;
+
+    lisRubrik.name = "lisRubrik";
+    lisRubrik.setText("Lokal islast");
+    lisRubrik.setRole(glaze::Label::Role::Heading);
+    lisRubrik.x = 16;
+    lisRubrik.y = 8;
+
+    lisSpannDrop.name = "lisSpannDrop";
+    lisSpannDrop.setToolTip("Spannen i Stolptabell efter, två grannrader. Välj ett spann och tryck Lägg till spannet.");
+    lisSpannDrop.width = 260;
+    lisSpannDrop.anchorLeft = {"lisRubrik", 16};
+    lisSpannDrop.y = 6;
+
+    lisLaggTillBtn.name = "lisLaggTillBtn";
+    lisLaggTillBtn.setText("Lägg till spannet");
+    lisLaggTillBtn.setImg(glaze::stockIcon(glaze::StockIcon::Add));
+    lisLaggTillBtn.setToolTip("Skapar en automatisk beräkning för spannet, eller väljer den som redan finns.");
+    lisLaggTillBtn.anchorLeft = {"lisSpannDrop", 8};
+    lisLaggTillBtn.y = 6;
+
+    lisNyManuellBtn.name = "lisNyManuellBtn";
+    lisNyManuellBtn.setText("Ny manuell beräkning");
+    lisNyManuellBtn.setImg(glaze::stockIcon(glaze::StockIcon::Add));
+    lisNyManuellBtn.anchorLeft = {"lisLaggTillBtn", 8};
+    lisNyManuellBtn.y = 6;
+
+    lisKopieraBtn.name = "lisKopieraBtn";
+    lisKopieraBtn.setText("Kopiera");
+    lisKopieraBtn.setImg(glaze::stockIcon(glaze::StockIcon::Duplicate));
+    lisKopieraBtn.anchorLeft = {"lisNyManuellBtn", 8};
+    lisKopieraBtn.y = 6;
+
+    lisTaBortBtn.name = "lisTaBortBtn";
+    lisTaBortBtn.setText("Ta bort");
+    lisTaBortBtn.setImg(glaze::stockIcon(glaze::StockIcon::Remove));
+    lisTaBortBtn.anchorLeft = {"lisKopieraBtn", 8};
+    lisTaBortBtn.y = 6;
+
+    lisLista.name = "lisLista";
+    lisLista.anchors = {true, true, true, true};
+    lisLista.x = 16;
+    lisLista.anchorTop = {"lisSpannDrop", 8};
+    lisLista.right = 16;
+    lisLista.bottom = 8;
+    lisLista.setSortable(false);
+    lisLista.setEditOnClick(false);
+    lisLista.setSelectionMode(glaze::DataGrid::SelectionMode::FullRow);
+    lisLista.setHeaderLines(2);
+    lisLista.setColumns({{.text = "Spann", .width = 130}, {.text = "Läge", .width = 60}, {.text = "Linberäkning", .width = 240}, {.text = "Isspann\nm", .width = 110, .align = glaze::Align::Right}, {.text = "Islast\nN/m", .width = 70, .align = glaze::Align::Right}, {.text = "Antal spann", .width = 80, .align = glaze::Align::Right}, {.text = "F\nN", .width = 80, .align = glaze::Align::Right}, {.text = "Mall\nnr", .width = 90, .align = glaze::Align::Right}, {.text = "Anteckning", .width = 200, .sizing = glaze::ColumnSizing::Autosize}});
+    lisLista.setColumnEditor(0, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(1, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(2, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(3, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(4, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(5, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(6, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(7, {glaze::DataGrid::Editor::None});
+    lisLista.setColumnEditor(8, {glaze::DataGrid::Editor::None});
+
+    lisIndataGrp.name = "lisIndataGrp";
+    lisIndataGrp.setText("Indata");
+    lisIndataGrp.anchors = {true, true, false, true};
+    lisIndataGrp.x = 16;
+    lisIndataGrp.y = 0;
+    lisIndataGrp.width = 600;
+    lisIndataGrp.bottom = 8;
+
+    lisLinLbl.name = "lisLinLbl";
+    lisLinLbl.setText("Linberäkning");
+    lisLinLbl.width = 96;
+    lisLinLbl.x = 0;
+    lisLinLbl.y = 4;
+
+    lisLinDrop.name = "lisLinDrop";
+    lisLinDrop.anchors = {true, true, true, false};
+    lisLinDrop.x = 104;
+    lisLinDrop.y = 0;
+    lisLinDrop.right = 0;
+
+    lisNyRadio.name = "lisNyRadio";
+    lisNyRadio.setText("Ny");
+    lisNyRadio.setGroup("lisLage");
+    lisNyRadio.setChecked(true);
+    lisNyRadio.setToolTip("Ny rättar felen i Excel-arket och löser jämvikten exakt. Excel räknar som arket. Båda utgår från lastfall 11.");
+    lisNyRadio.anchorLeft = {"lisTaBortBtn", 24};
+    lisNyRadio.y = 8;
+
+    lisExcelRadio.name = "lisExcelRadio";
+    lisExcelRadio.setText("Excel");
+    lisExcelRadio.setGroup("lisLage");
+    lisExcelRadio.setToolTip("Ny rättar felen i Excel-arket och löser jämvikten exakt. Excel räknar som arket. Båda utgår från lastfall 11.");
+    lisExcelRadio.anchorLeft = {"lisNyRadio", 16};
+    lisExcelRadio.y = 8;
+
+    lisLageInfoBtn.name = "lisLageInfoBtn";
+    lisLageInfoBtn.setImg(glaze::stockIcon(glaze::StockIcon::Information));
+    lisLageInfoBtn.setToolTip("Avstegen från Excel-arket");
+    lisLageInfoBtn.anchorLeft = {"lisExcelRadio", 8};
+    lisLageInfoBtn.y = 6;
+
+    lisIndataGrid.name = "lisIndataGrid";
+    lisIndataGrid.anchors = {true, true, true, true};
+    lisIndataGrid.x = 0;
+    lisIndataGrid.anchorTop = {"lisLinDrop", 8};
+    lisIndataGrid.right = 0;
+    lisIndataGrid.bottom = 40;
+    lisIndataGrid.setSortable(false);
+    lisIndataGrid.setEditOnClick(false);
+    lisIndataGrid.setColumns({{.text = "Uppgift", .width = 250}, {.text = "Värde", .width = 90, .align = glaze::Align::Right}, {.text = "Källa", .width = 170}});
+    lisIndataGrid.setColumnEditor(0, {glaze::DataGrid::Editor::None});
+    lisIndataGrid.setColumnEditor(1, {glaze::DataGrid::Editor::Text});
+    lisIndataGrid.setColumnEditor(2, {glaze::DataGrid::Editor::Choice});
+
+    lisIslastInfoBtn.name = "lisIslastInfoBtn";
+    lisIslastInfoBtn.setText("Islastkarta");
+    lisIslastInfoBtn.setImg(glaze::stockIcon(glaze::StockIcon::Information));
+    lisIslastInfoBtn.setToolTip("Lokal islast enligt SS-EN 50341-2-18, 4.5.2/SE.2, med en karta över områdena.");
+    lisIslastInfoBtn.anchors = {false, false, true, true};
+    lisIslastInfoBtn.right = 0;
+    lisIslastInfoBtn.bottom = 4;
+
+    lisAnteckningLbl.name = "lisAnteckningLbl";
+    lisAnteckningLbl.setText("Anteckning");
+    lisAnteckningLbl.anchors = {true, false, false, true};
+    lisAnteckningLbl.x = 0;
+    lisAnteckningLbl.bottom = 8;
+
+    lisAnteckning.name = "lisAnteckning";
+    lisAnteckning.anchors = {true, false, true, true};
+    lisAnteckning.x = 90;
+    lisAnteckning.right = 140;
+    lisAnteckning.bottom = 4;
+
+    lisUnderlagGrp.name = "lisUnderlagGrp";
+    lisUnderlagGrp.setText("Underlag");
+    lisUnderlagGrp.anchors = {true, true, true, true};
+    lisUnderlagGrp.anchorLeft = {"lisIndataGrp", 16};
+    lisUnderlagGrp.y = 0;
+    lisUnderlagGrp.right = 16;
+    lisUnderlagGrp.bottom = 8;
+
+    lisUnderlagGrid.name = "lisUnderlagGrid";
+    lisUnderlagGrid.anchors = {true, true, true, true};
+    lisUnderlagGrid.x = 0;
+    lisUnderlagGrid.y = 0;
+    lisUnderlagGrid.right = 0;
+    lisUnderlagGrid.bottom = 0;
+    lisUnderlagGrid.setSortable(false);
+    lisUnderlagGrid.setEditOnClick(false);
+    lisUnderlagGrid.setColumns({{.text = "Uppgift", .width = 260}, {.text = "Värde", .width = 300, .sizing = glaze::ColumnSizing::Autosize}});
+    lisUnderlagGrid.setColumnEditor(0, {glaze::DataGrid::Editor::None});
+    lisUnderlagGrid.setColumnEditor(1, {glaze::DataGrid::Editor::None});
+
+    lisResultatRubrik.name = "lisResultatRubrik";
+    lisResultatRubrik.setText("Resultat");
+    lisResultatRubrik.setRole(glaze::Label::Role::Heading);
+    lisResultatRubrik.x = 16;
+    lisResultatRubrik.y = 8;
+
+    lisStatus.name = "lisStatus";
+    lisStatus.setElide(true);
+    lisStatus.anchors = {true, true, true, false};
+    lisStatus.anchorLeft = {"lisResultatRubrik", 16};
+    lisStatus.y = 10;
+    lisStatus.right = 16;
+
+    lisInfo.name = "lisInfo";
+    lisInfo.setText("Skillnadskraften på hängkedjan intill ett isbelagt spann när bara det spannet får den lokala islasten (lastfall III, lokal islast), enligt arket Lokal islast i Linberäkning.xlsm. Isspannet ligger mitt i sträckan mellan två spännstolpar, de andra spannen är lika långa som normalspannet och alla hängkedjor är lika. Beräkningen utgår från linkraften i lastfall 11 i linberäkningen, som arket. En automatisk beräkning hämtar islasten ur Dokumentation (ByggPM) när den är ifylld där, och annars gäller 10 N/m.");
+    lisInfo.setRole(glaze::Label::Role::Dim);
+    lisInfo.setWrap(true);
+    lisInfo.anchors = {true, false, true, true};
+    lisInfo.x = 16;
+    lisInfo.right = 16;
+    lisInfo.bottom = 8;
+
+    lisResultatGrid.name = "lisResultatGrid";
+    lisResultatGrid.anchors = {true, true, true, true};
+    lisResultatGrid.x = 16;
+    lisResultatGrid.anchorTop = {"lisResultatRubrik", 8};
+    lisResultatGrid.right = 16;
+    lisResultatGrid.anchorBottom = {"lisInfo", 8};
+    lisResultatGrid.setSortable(false);
+    lisResultatGrid.setEditOnClick(false);
+    lisResultatGrid.setHeaderLines(2);
+    lisResultatGrid.setColumns({{.text = "Spannlängd\nm", .width = 90, .align = glaze::Align::Right}, {.text = "Skillnadskraft F\nN", .width = 120, .align = glaze::Align::Right}, {.text = "Nedhäng vertikal projektion b\nm", .width = 200, .align = glaze::Align::Right}, {.text = "Mall\nnr", .width = 70, .align = glaze::Align::Right}, {.text = "Anmärkning", .width = 300, .sizing = glaze::ColumnSizing::Autosize}});
+    lisResultatGrid.setColumnEditor(0, {glaze::DataGrid::Editor::None});
+    lisResultatGrid.setColumnEditor(1, {glaze::DataGrid::Editor::None});
+    lisResultatGrid.setColumnEditor(2, {glaze::DataGrid::Editor::None});
+    lisResultatGrid.setColumnEditor(3, {glaze::DataGrid::Editor::None});
+    lisResultatGrid.setColumnEditor(4, {glaze::DataGrid::Editor::None});
+
     flikar.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { flikarChanged(s, e); };
     smslBeraknaBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { smslBeraknaBtnClicked(s, e); };
     smslNyRadio.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { smslLageChanged(s, e); };
@@ -830,6 +1037,25 @@ void MainWindow::initializeComponent()
     smslSpannGrid.onMouseUp = [this](glaze::Widget* s, glaze::MouseArgs& e) { smslSpannGridMouseUp(s, e); };
     smslSpannGrid.onContextMenu = [this](glaze::Widget* s, glaze::ContextMenuArgs& e) { smslSpannGridContextMenu(s, e); };
     smslVisaBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { smslVisaBtnClicked(s, e); };
+    lisSpannDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { lisSpannDropChanged(s, e); };
+    lisLaggTillBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { lisLaggTillBtnClicked(s, e); };
+    lisNyManuellBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { lisNyManuellBtnClicked(s, e); };
+    lisKopieraBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { lisKopieraBtnClicked(s, e); };
+    lisTaBortBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { lisTaBortBtnClicked(s, e); };
+    lisLista.onSelectionChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { lisListaSelectionChanged(s, e); };
+    lisLinDrop.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { lisLinDropChanged(s, e); };
+    lisNyRadio.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { lisLageChanged(s, e); };
+    lisExcelRadio.onChange = [this](glaze::Widget* s, glaze::ChangeArgs& e) { lisLageChanged(s, e); };
+    lisLageInfoBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { lisLageInfoBtnClicked(s, e); };
+    lisIslastInfoBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { lisIslastInfoBtnClicked(s, e); };
+    lisIndataGrid.onCommit = [this](glaze::Widget* s, glaze::CellChangeArgs& e) { lisIndataGridCommitted(s, e); };
+    lisIndataGrid.onKeyDown = [this](glaze::Widget* s, glaze::KeyArgs& e) { lisIndataGridKeyDown(s, e); };
+    lisIndataGrid.onMouseUp = [this](glaze::Widget* s, glaze::MouseArgs& e) { lisIndataGridMouseUp(s, e); };
+    lisIndataGrid.onContextMenu = [this](glaze::Widget* s, glaze::ContextMenuArgs& e) { lisIndataGridContextMenu(s, e); };
+    lisAnteckning.onCommit = [this](glaze::Widget* s, glaze::ChangeArgs& e) { lisAnteckningCommitted(s, e); };
+    lisResultatGrid.onKeyDown = [this](glaze::Widget* s, glaze::KeyArgs& e) { lisResultatGridKeyDown(s, e); };
+    lisResultatGrid.onMouseUp = [this](glaze::Widget* s, glaze::MouseArgs& e) { lisResultatGridMouseUp(s, e); };
+    lisResultatGrid.onContextMenu = [this](glaze::Widget* s, glaze::ContextMenuArgs& e) { lisResultatGridContextMenu(s, e); };
     themeBtn.onClick = [this](glaze::Widget* s, glaze::ClickArgs& e) { themeBtnClicked(s, e); };
     byggPmGrid.onCommit = [this](glaze::Widget* s, glaze::CellChangeArgs& e) { byggPmGridCommitted(s, e); };
     byggPmGrid.onContextMenu = [this](glaze::Widget* s, glaze::ContextMenuArgs& e) { byggPmGridContextMenu(s, e); };
@@ -890,6 +1116,7 @@ void MainWindow::initializeComponent()
     flikar.adopt(nsSida);
     flikar.adopt(lcSida);
     flikar.adopt(smslSida);
+    flikar.adopt(lisSida);
     byggPmSida.adopt(byggPmPanel);
     stolpSida.adopt(stolpPanel);
     efterSida.adopt(efterPanel);
@@ -1002,4 +1229,31 @@ void MainWindow::initializeComponent()
     smslSpannPanel.adopt(smslSpannRubrik);
     smslSpannPanel.adopt(smslVisaBtn);
     smslSpannPanel.adopt(smslSpannGrid);
+    lisSida.adopt(lisPanel);
+    lisPanel.adopt(lisTopPanel);
+    lisPanel.adopt(lisMidPanel);
+    lisPanel.adopt(lisResultatPanel);
+    lisTopPanel.adopt(lisRubrik);
+    lisTopPanel.adopt(lisSpannDrop);
+    lisTopPanel.adopt(lisLaggTillBtn);
+    lisTopPanel.adopt(lisNyManuellBtn);
+    lisTopPanel.adopt(lisKopieraBtn);
+    lisTopPanel.adopt(lisTaBortBtn);
+    lisTopPanel.adopt(lisNyRadio);
+    lisTopPanel.adopt(lisExcelRadio);
+    lisTopPanel.adopt(lisLageInfoBtn);
+    lisTopPanel.adopt(lisLista);
+    lisMidPanel.adopt(lisIndataGrp);
+    lisMidPanel.adopt(lisUnderlagGrp);
+    lisIndataGrp.adopt(lisLinLbl);
+    lisIndataGrp.adopt(lisLinDrop);
+    lisIndataGrp.adopt(lisIndataGrid);
+    lisIndataGrp.adopt(lisIslastInfoBtn);
+    lisIndataGrp.adopt(lisAnteckningLbl);
+    lisIndataGrp.adopt(lisAnteckning);
+    lisUnderlagGrp.adopt(lisUnderlagGrid);
+    lisResultatPanel.adopt(lisResultatRubrik);
+    lisResultatPanel.adopt(lisStatus);
+    lisResultatPanel.adopt(lisInfo);
+    lisResultatPanel.adopt(lisResultatGrid);
 }
