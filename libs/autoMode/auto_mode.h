@@ -139,4 +139,9 @@ TableMarks tableMarks(const std::vector<poletable::PoleRow>& rows, const std::ve
 std::optional<poletable::Edit> restoreFromBefore(const std::vector<poletable::PoleRow>& before,
                                                  const std::vector<RowCompare>& compare, int row, int column);
 
+// Fyller tom Koordinat Z mark i efter ur före. En rad i efter som paras med en enda rad i före
+// (samma parning som compareAfter) där Koordinat Z mark är ifylld får före-radens text och
+// zMarkPoleMate = false. Rader utan träff, med flera träffar eller med ett värde är orörda.
+void fillEmptyHeights(const std::vector<poletable::PoleRow>& before, std::vector<poletable::PoleRow>& after);
+
 } // namespace kalkyl::automode

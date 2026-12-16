@@ -277,10 +277,60 @@ void testBreakAngleColumn()
     CHECK(polegrid::computedSpanText(-100.0, true) == "-100,00");
 }
 
+// Koordinat Z mark hämtad från PoleMate: bara kolumnen Koordinat Z mark i en rad med flaggan får
+// fromPoleMate och raden "Hämtad från PoleMate". Utan flagga, i andra kolumner, i före (tom lista) och
+// utanför listan syns ingenting. Ändringsfärgen kommer ur jämförelsen och tooltipen har först
+// "I Stolptabell före: …".
+void testFromPoleMate()
+{
+    const std::string kLfText(1, char{10});
+    PoleLooks looks;
+    looks.zMarkPoleMate = {true, false};
+    const CellLook z = cellLook(looks, 0, pt::kHeight, 2);
+    CHECK(z.fromPoleMate);
+    CHECK(z.toolTip == "Hämtad från PoleMate");
+    CHECK(!z.computed && !z.flag);
+    CHECK(hasColor(z, gfx::Color{220, 160, 40, 64}));          // utan jämförelse: radens ton
+    CHECK(!cellLook(looks, 1, pt::kHeight, 2).fromPoleMate);   // raden utan flagga
+    CHECK(cellLook(looks, 1, pt::kHeight, 2).toolTip.empty());
+    CHECK(!cellLook(looks, 2, pt::kHeight, 2).fromPoleMate);   // den tomma raden sist
+    CHECK(!cellLook(looks, 5, pt::kHeight, 2).fromPoleMate);   // utanför listan
+    CHECK(!cellLook(looks, -1, pt::kHeight, 2).fromPoleMate);
+    for (int c = 0; c < pt::kFieldCount; ++c) {
+        if (c == pt::kHeight)
+            continue;
+        CHECK(!cellLook(looks, 0, c, 2).fromPoleMate);          // bara kolumnen Koordinat Z mark
+        CHECK(cellLook(looks, 0, c, 2).toolTip.empty());
+    }
+    CHECK(!cellLook(looks, 0, pt::kBreakAngle, 2).fromPoleMate);
+    CHECK(!cellLook(looks, 0, -1, 2).fromPoleMate);             // radera-kolumnen
+
+    // Före har ingen lista med flaggor: ingen cell får märket.
+    const PoleLooks before;
+    for (int c = 0; c < pt::kColumnCount; ++c)
+        CHECK(!cellLook(before, 0, c, 2).fromPoleMate);
+
+    // Tillsammans med ändringsfärgen: den starkare färgen och värdet i före kommer först.
+    PoleLooks changed = changedLooks();
+    changed.before[0].height = "47.5";
+    changed.compare[0].changed[pt::kHeight] = true;
+    changed.zMarkPoleMate = {true, false};
+    const CellLook both = cellLook(changed, 0, pt::kHeight, 2);
+    CHECK(both.fromPoleMate);
+    CHECK(hasColor(both, gfx::Color{210, 90, 140, 130}));
+    CHECK(both.toolTip == "I Stolptabell före: 47,500" + kLfText + "Hämtad från PoleMate");
+    // En ändrad rad där Z mark inte skiljer sig har radens ton men märket.
+    changed.compare[0].changed[pt::kHeight] = false;
+    const CellLook same = cellLook(changed, 0, pt::kHeight, 2);
+    CHECK(same.fromPoleMate && hasColor(same, gfx::Color{210, 90, 140, 64}));
+    CHECK(same.toolTip == "Hämtad från PoleMate");
+}
+
 } // namespace
 
 int main()
 {
+    testFromPoleMate();
     testBreakAngleColumn();
     testZFas2ToolTip();
     testComputedSpan();

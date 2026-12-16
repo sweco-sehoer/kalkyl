@@ -29,6 +29,8 @@
 
 ## Idéer
 
+- 💡 PoleMate-synk steg 2: skicka stolpgeometrier, kedjelängd och vikt och mallar så att profilen ritar dem,
+  linhöjderna automatiskt ur profilen och utskrift av profilblad. Väntar på stöd i AppLink.
 - 💡 Sammanslagning, följare: Dubbel, utskrifterna, Microstation-filen, visning av ark 6 och 7 (isolatorutslag, linutsvängning),
   redigerbara konstanter, egen stakningslinje och svaret som rad i Dokumentation. Se doc/plans/2026-11-30_Sammanslagning.md.
 - 💡 Lokal islast steg 2: olika kedjor vid isspannets båda stolpar, eller den verkliga sträckan mellan spännstolparna.

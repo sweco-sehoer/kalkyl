@@ -15,11 +15,15 @@ glaze_add_window(KALKYL_WINDOWS
 # Ta bort WIN32 tillfälligt vid felsökning för att se loggen.
 add_executable(kalkyl WIN32
     main.cpp
+    polemate_icons.cpp
     ${KALKYL_WINDOWS})
 target_include_directories(kalkyl PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(kalkyl PRIVATE
     glaze
     glaze_threads_ui
+    glaze_ipc
+    kalkyl_applink
+    kalkyl_polematesync
     kalkyl_version
     kalkyl_core
     kalkyl_platform

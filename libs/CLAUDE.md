@@ -7,6 +7,8 @@ Varje bibliotek har en enda uppgift. En ny beräkning eller ett nytt hjälpmedel
 och kod som flera bibliotek använder ligger i sitt eget bibliotek.
 
 Beroendena går åt ett håll: `core` ← `platform` ← `db` ← `systemdb`/`projectdb` ← `appearance`.
+`appLink` beror bara på `glaze_ipc` och nlohmann/json.
+`poleMateSync` beror på `appLink`, `poleTable` (PUBLIC), `projectdb` (PUBLIC, typerna för kopplingen) och `poleView`, `autoMode`, `platform` och `tableText` (PRIVATE), aldrig på `glaze`.
 `conductor` och `tableText` beror bara på standardbiblioteket, `anCalc` beror på `tableText`,
 `lineCalc` beror på `conductor` och `tableText`, `poleTable` beror på `tableText`, `systemdb` beror på `db` och `conductor`, och `projectdb` beror på `db`, `anCalc`, `autoMode`, `conductor`, `lineCalc`, `tableText` och `poleTable`.
 `autoMode` beror på `poleTable` och `anCalc`; `poleView` beror på `poleTable`, `autoMode` och `tableText`; `poleGrid` beror på `glaze`, `sheetGrid`, `poleTable`, `autoMode`, `tableText` och `poleView`.
@@ -25,6 +27,7 @@ exporterar `libs/` som include-katalog. Namnrymderna heter `kalkyl::core`, `kalk
 | `CMakeLists.txt` | Tar in varje bibliotek med `add_subdirectory`, i beroendeordning |
 | `version/` | Programmets version som header och versionsresurs för kalkyl.exe (`kalkyl_version`) |
 | `core/` | Felmodellen `Result<T>` och `Error` (`kalkyl_core`, INTERFACE) |
+| `appLink/` | AppLink-klienten mot PoleMate: JSON med nlohmann/json, kuvertet, hello, felkoderna, tabellen över frågor med busy och omsändning, lagersynken i delar och `Link` över `glaze_ipc`. Beror bara på `glaze_ipc` och nlohmann/json, aldrig på `glaze` (`kalkyl_applink`) |
 | `conductor/` | Linan som typ (`Conductor`) och valideringen, gemensam för systemdatabasen och projektdatabasen (`kalkyl_conductor`) |
 | `tableText/` | Tabelltext: tal med decimalkomma, exakt räkning i decimaltext (differens, decimalflytt, avrundning), tabbseparerat urklipp och inklistring som rena funktioner (`kalkyl_tabletext`) |
 | `poleTable/` | Stolptabellens rader: kolumnerna (Koordinat Z FAS2 och den uträknade Brytvinkeln bara i efter), talen som kanonisk decimaltext, höjden över mark, ändringarna och radernas id i Stolptabell efter som rena funktioner (`kalkyl_poletable`) |
@@ -41,6 +44,7 @@ exporterar `libs/` som include-katalog. Namnrymderna heter `kalkyl::core`, `kalk
 | `db/` | SQLite-lagret: `Database`, `Statement` och `migrate` (`kalkyl_db`) |
 | `systemdb/` | Systemdatabasen med inställningar, senaste projekt och linregistret med startdata (`kalkyl_systemdb`) |
 | `projectdb/` | Projektdatabasen med arbetskopia, lås och publicering (`kalkyl_projectdb`) |
+| `poleMateSync/` | Synken mot PoleMate: urvalet (Förändrade ±2), kropparna (lager, stil, ledning, profil, skuggning, kamera), signaturerna, statusmodellen, planeraren och `Controller` över en `applink::Requester` med injicerad klocka. Ingen egen timer, aldrig `glaze` (`kalkyl_polematesync`) |
 | `appearance/` | Utseende och lägesknapp för GlazeUI-fönstren (`kalkyl_appearance`) |
 | `sheetGrid/` | Excel-beteendet i en DataGrid: markering, urklipp och inklistring (`kalkyl_sheetgrid`) |
 | `poleGrid/` | Stolptabellen i en DataGrid: raderna, Excel-markeringen, papperskorgen, färgerna och snabbmenyn, delad av Stolptabell före och efter (`kalkyl_polegrid`) |

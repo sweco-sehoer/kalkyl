@@ -375,4 +375,22 @@ std::optional<poletable::Edit> restoreFromBefore(const std::vector<poletable::Po
     return poletable::Edit{row, column, poletable::field(source, poletable::beforeField(column))};
 }
 
+// Fyller tom Koordinat Z mark i efter ur före. Parningen är compareAfter:s (en enda rad i före med
+// samma Stolpnr), så tomma, nya och osäkra rader lämnas orörda, liksom rader som redan har ett värde.
+void fillEmptyHeights(const std::vector<poletable::PoleRow>& before, std::vector<poletable::PoleRow>& after) {
+    const std::vector<RowCompare> compare = compareAfter(before, after);
+    for (std::size_t i = 0; i < after.size(); ++i) {
+        const RowCompare& cmp = compare[i];
+        if (cmp.beforeRow < 0 || cmp.beforeRow >= static_cast<int>(before.size()))
+            continue;
+        if (cmp.state != RowState::Same && cmp.state != RowState::Changed)
+            continue;
+        const std::string& source = before[static_cast<std::size_t>(cmp.beforeRow)].height;
+        if (!after[i].height.empty() || source.empty())
+            continue;
+        after[i].height = source;
+        after[i].zMarkPoleMate = false;
+    }
+}
+
 } // namespace kalkyl::automode

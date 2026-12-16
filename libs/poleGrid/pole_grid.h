@@ -1,6 +1,7 @@
 #pragma once
 #include <glaze/glaze.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,15 +55,20 @@ struct PoleLooks {
     // Brytvinkeln i gon per rad (automode::breakAngles). PoleGrid räknar den själv ur sina rader i
     // fill och applyLooks, så värden behöver inte sätta den.
     std::vector<std::optional<double>> breakAngles;
+    // Per rad: Koordinat Z mark är hämtad från PoleMate (PoleRow::zMarkPoleMate). PoleGrid räknar
+    // den själv ur sina rader i applyLooks, så värden behöver inte sätta den.
+    std::vector<bool> zMarkPoleMate;
 };
 
-// En cells utseende utan markering: bakgrunden, tooltipen, om Stolpplats får flaggan och om
-// Spannlängd föreg. eller Brytvinkel är räknad ur koordinaterna (cellen får då Σ-bilden).
+// En cells utseende utan markering: bakgrunden, tooltipen, om Stolpplats får flaggan, om
+// Spannlängd föreg. eller Brytvinkel är räknad ur koordinaterna (cellen får då Σ-bilden) och om
+// Koordinat Z mark är hämtad från PoleMate (cellen får då synkcirkeln).
 struct CellLook {
     std::optional<gfx::Color> background;
     std::string toolTip;
     bool flag = false;
     bool computed = false;
+    bool fromPoleMate = false;
 };
 
 // Texten för ett värde räknat ur koordinaterna (spannlängden eller brytvinkeln): två decimaler, decimalkomma och, med
@@ -111,6 +117,14 @@ public:
     // Gör tabellens rad aktuell och synlig och markerar dess Stolpnr. Är raden dold av filtret blir
     // filtret All, värden får filterChanged och statusraden förklarar.
     void showRow(int row);
+    // Fönstret skriver Koordinat Z mark (och flaggan zMarkPoleMate) i raderna, till exempel värden hämtade
+    // från PoleMate. En öppen cell sparas först, och change får raderna och svarar om den ändrade något.
+    // Den får bara ändra de två fälten. Cellerna skrivs om och ändringen sparas som en vanlig redigering
+    // (polesChanged efteråt). Svarar om något ändrades; skrivskyddat gör ingenting.
+    bool changeHeights(const std::function<bool(std::vector<poletable::PoleRow>&)>& change);
+    // Modellens rader för stolparna i den aktuella markeringen, stigande (grå rader och den tomma
+    // raden räknas inte). Fönstret läser den när det bygger egna menyposter.
+    std::vector<int> selectedRows() const;
     // Tabellens händelser.
     void committed(glaze::CellChangeArgs& e);
     void cellClicked(glaze::CellClickArgs& e);
@@ -157,6 +171,11 @@ private:
     // ur koordinaterna. Brytvinkeln (poletable::kBreakAngle) ges ur looks_.breakAngles. group ger
     // tusentalsavgränsare (visning), annars kopieringens text.
     std::string cellText(int row, int field, bool group) const;
+    // Raderna som de sparas: rows_ med en tom Koordinat Z mark ersatt av värdet i Stolptabell före
+    // (automode::fillEmptyHeights). Utan jämförelse är det rows_ själv.
+    std::vector<poletable::PoleRow> filledRows() const;
+    // Skriver om Koordinat Z mark-cellerna ur rows_ och målar om, efter att save() fyllt i tomma värden.
+    void refreshHeights();
     // Sant när rows_ skiljer sig från det senast sparade.
     bool dirty() const;
     // Sparar rows_ via värden när de skiljer sig från det senast sparade. Svarar om det lyckades.

@@ -42,6 +42,14 @@ void MainWindow::initializeComponent()
     autosaveTimer.name = "autosaveTimer";
     autosaveTimer.setInterval(300000);
 
+    syncBtn.name = "syncBtn";
+    syncBtn.setGlyphOnly(true);
+    syncBtn.setImg(glaze::drawnIcon("PoleMateOff", 16, glaze::IconStyle::Auto));
+    syncBtn.setToolTip("Ingen kontakt med PoleMate");
+    syncBtn.addItem({}, "Ingen kontakt med PoleMate");
+    syncBtn.setItemEnabled({"Ingen kontakt med PoleMate"}, false);
+    syncBtn.dock = glaze::Dock::Right;
+
     themeBtn.name = "themeBtn";
     themeBtn.setGlyphOnly(true);
     themeBtn.setImg(glaze::stockIcon(glaze::StockIcon::ThemeSystem));
@@ -1107,6 +1115,7 @@ void MainWindow::initializeComponent()
     glaze::AppWindow::onLoad = [this](glaze::Widget* s, glaze::EventArgs& e) { onLoad(s, e); };
     glaze::AppWindow::onClose = [this](glaze::Widget* s, glaze::CloseArgs& e) { onClosing(s, e); };
 
+    topBar.adopt(syncBtn);
     topBar.adopt(themeBtn);
     root().adopt(flikar);
     flikar.adopt(byggPmSida);

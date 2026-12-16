@@ -35,6 +35,16 @@ set_tests_properties(clashcalc_sample PROPERTIES LABELS preliminar)
 add_test(NAME clashcalc_facit COMMAND kalkyl_clashcalc_test facit)
 set_tests_properties(clashcalc_facit PROPERTIES SKIP_RETURN_CODE 77)
 
+# AppLink-klienten mot PoleMate: de rena delarna (JSON, kuvert, tabell, lagersynk) och förbindelsen mot en falsk
+# server på en privat kanal med en egen testkontext. Kanalen kan saknas, och testet svarar då 77.
+kalkyl_add_test(applink applink_test.cpp kalkyl_applink)
+kalkyl_add_test(applink_link applink_link_test.cpp kalkyl_applink)
+set_tests_properties(applink_link PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+
+# Synken mot PoleMate: urvalet, kropparna, signaturerna, planeraren, statusen och Controller mot en falsk
+# Requester (ingen kanal och ingen riktig klocka).
+kalkyl_add_test(polematesync polematesync_test.cpp kalkyl_polematesync)
+
 # Plattform och databaser.
 kalkyl_add_test(platform platform_test.cpp kalkyl_platform)
 kalkyl_add_test(association association_test.cpp kalkyl_platform)

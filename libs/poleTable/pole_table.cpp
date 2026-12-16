@@ -222,7 +222,8 @@ std::optional<int> firstInvalidColumn(const PoleRow& row)
 }
 
 // Skriver ändringarna i ordning. Rader bortom slutet läggs till som tomma rader med id 0, och
-// id:t i en befintlig rad står kvar.
+// id:t i en befintlig rad står kvar. En ändring av Koordinat Z mark gör värdet manuellt, så
+// markeringen att det hämtats från PoleMate tas bort.
 void applyEdits(std::vector<PoleRow>& rows, const std::vector<Edit>& edits)
 {
     for (const Edit& edit : edits) {
@@ -230,7 +231,10 @@ void applyEdits(std::vector<PoleRow>& rows, const std::vector<Edit>& edits)
             continue;
         if (static_cast<std::size_t>(edit.row) >= rows.size())
             rows.resize(static_cast<std::size_t>(edit.row) + 1);
-        field(rows[static_cast<std::size_t>(edit.row)], edit.column) = edit.text;
+        PoleRow& row = rows[static_cast<std::size_t>(edit.row)];
+        field(row, edit.column) = edit.text;
+        if (edit.column == kHeight)
+            row.zMarkPoleMate = false;
     }
 }
 

@@ -126,7 +126,7 @@ std::string computedSpanText(double meters, bool group)
 // Cellens utseende. Radens ton ur jämförelsen, cellens färg och tooltip ur jämförelsen och
 // felen, och flaggan i Stolpplats när en sträcka börjar eller slutar på raden. Ett fel vinner
 // över jämförelsens färg, och tooltipens delar kommer i ordningen fel, jämförelse, uträkning
-// (Σ eller höjden över mark), not.
+// (Σ, hämtad från PoleMate eller höjden över mark), not.
 CellLook cellLook(const PoleLooks& looks, int row, int column, int dataRows, std::string_view pole)
 {
     CellLook look;
@@ -181,6 +181,13 @@ CellLook cellLook(const PoleLooks& looks, int row, int column, int dataRows, std
         look.computed = true;
         appendTip(tip, "Räknad ur koordinaterna: vågräta avståndet till föregående stolpe. "
                        "Skriv en spannlängd för att ersätta den, och töm cellen för att räkna igen.");
+    }
+
+    // Koordinat Z mark hämtad från PoleMate: synkcirkeln och förklaringen.
+    if (column == pt::kHeight && static_cast<std::size_t>(row) < looks.zMarkPoleMate.size() &&
+        looks.zMarkPoleMate[static_cast<std::size_t>(row)]) {
+        look.fromPoleMate = true;
+        appendTip(tip, "Hämtad från PoleMate");
     }
 
     // Koordinat Z FAS2: höjden över mark i mm, när båda talen finns.
@@ -574,6 +581,30 @@ std::vector<int> PoleGrid::selectedModelRows(const sheetgrid::CellRect& rect) co
     return rows;
 }
 
+// Fönstret ändrar Koordinat Z mark i raderna. En öppen cell sparas först så att change ser de
+// senaste värdena. Ändras något skrivs cellerna om och tabellen sparas som vid en redigering, och
+// vyn byggs om när jämförelsen gett ett annat urval.
+bool PoleGrid::changeHeights(const std::function<bool(std::vector<pt::PoleRow>&)>& change)
+{
+    if (readOnly_)
+        return false;
+    owner_.commitEdits();
+    if (!change(rows_))
+        return false;
+    refreshHeights();
+    const bool wrote = dirty();
+    if (save() && wrote)
+        host_.polesChanged();
+    refreshView();
+    return true;
+}
+
+// Modellens rader för stolparna i den aktuella markeringen.
+std::vector<int> PoleGrid::selectedRows() const
+{
+    return selectedModelRows(sheet_->selection());
+}
+
 // Sant när vyn har en grå rad.
 bool PoleGrid::hasHiddenRows() const
 {
@@ -655,12 +686,17 @@ void PoleGrid::applyLooks()
     looks_.zFas2Heights.reserve(rows_.size());
     for (const pt::PoleRow& r : rows_)
         looks_.zFas2Heights.push_back(pt::zFas2AboveGroundText(r));
+    looks_.zMarkPoleMate.clear();
+    looks_.zMarkPoleMate.reserve(rows_.size());
+    for (const pt::PoleRow& r : rows_)
+        looks_.zMarkPoleMate.push_back(r.zMarkPoleMate);
     const int dataRows = static_cast<int>(rows_.size());
     const int total = grid_.rowCount();
     const int delColumn = deleteColumn();
     const int poleColumn = columnOf(pt::kPole);
     const int spanColumn = columnOf(pt::kSpan);
     const int angleColumn = columnOf(pt::kBreakAngle);
+    const int heightColumn = columnOf(pt::kHeight);
     for (int v = 0; v < total; ++v) {
         const poleview::ViewRow* vr = viewRowAt(view_, v);
         if (!vr)
@@ -673,6 +709,8 @@ void PoleGrid::applyLooks()
             grid_.setCellImage(v, spanColumn, glaze::ImageSource{});
             if (angleColumn >= 0)
                 grid_.setCellImage(v, angleColumn, glaze::ImageSource{});
+            if (heightColumn >= 0)
+                grid_.setCellImage(v, heightColumn, glaze::ImageSource{});
             for (int c = 0; c <= delColumn; ++c)
                 grid_.setCellColor(v, c, kHiddenRow, kHiddenText);
             grid_.setCellToolTip(v, delColumn, "");
@@ -693,6 +731,9 @@ void PoleGrid::applyLooks()
                 grid_.setCellImage(v, c, look.flag ? glaze::stockIcon(glaze::StockIcon::Flag) : glaze::ImageSource{});
             if (f == pt::kSpan || f == pt::kBreakAngle)
                 grid_.setCellImage(v, c, look.computed ? glaze::stockIcon(glaze::StockIcon::Sum) : glaze::ImageSource{});
+            if (f == pt::kHeight)
+                grid_.setCellImage(v, c, look.fromPoleMate ? glaze::drawnIcon("PoleMateOk", 16, glaze::IconStyle::Auto)
+                                                           : glaze::ImageSource{});
         }
         const CellLook del = cellLook(looks_, m, -1, dataRows, pole);
         grid_.setCellColor(v, delColumn, del.background, std::nullopt);
@@ -771,6 +812,8 @@ void PoleGrid::committed(glaze::CellChangeArgs& e)
     const std::string previous = field;
     const bool changed = previous != value;
     field = value;
+    if (changed && c == pt::kHeight)
+        rows_[static_cast<std::size_t>(m)].zMarkPoleMate = false;   // ett skrivet värde är manuellt
     if (changed && (c == pt::kSpan || c == pt::kNorth || c == pt::kEast))
         looks_.coordinateSpans = automode::coordinateSpans(rows_);  // cellens text före setLooks
     grid_.setCell(r, gc, shown());
@@ -964,17 +1007,50 @@ bool PoleGrid::pasteIntoModel(const std::vector<std::vector<std::string>>& block
     return true;
 }
 
-// Sant när raderna skiljer sig från det senast sparade.
-bool PoleGrid::dirty() const
+// Raderna som de sparas. I Stolptabell efter blir en tom Koordinat Z mark värdet i Stolptabell
+// före, och flaggan om PoleMate nollas. Före och förvalet sparar raderna som de är.
+std::vector<pt::PoleRow> PoleGrid::filledRows() const
 {
-    return pt::rowsToSave(rows_) != saved_;
+    std::vector<pt::PoleRow> out = rows_;
+    if (compares_)
+        automode::fillEmptyHeights(looks_.before, out);
+    return out;
 }
 
-// Sparar hela tabellen via värden när den skiljer sig från det senast sparade. Vid fel postas en
-// omläsning (så att tabellen inte byggs om mitt i sin egen händelse). Med radid får nya rader id
-// först, så att raderna i tabellen och i projektet har samma id. Svarar om det lyckades.
+// Skriver om cellerna i Koordinat Z mark ur rows_ och målar om synkcirklar och tooltips. Körs när
+// sparningen ändrat raderna (en raderad Z mark fick värdet ur före).
+void PoleGrid::refreshHeights()
+{
+    const int column = columnOf(pt::kHeight);
+    if (column < 0)
+        return;
+    for (int v = 0; v < static_cast<int>(view_.rows.size()) && v < grid_.rowCount(); ++v) {
+        const poleview::ViewRow& vr = view_.rows[static_cast<std::size_t>(v)];
+        if (vr.kind == poleview::ViewKind::Pole)
+            grid_.setCell(v, column, cellText(vr.first, pt::kHeight, true));
+    }
+    applyLooks();
+}
+
+// Sant när raderna, med tomma Koordinat Z mark ifyllda ur före, skiljer sig från det senast sparade.
+bool PoleGrid::dirty() const
+{
+    return pt::rowsToSave(filledRows()) != saved_;
+}
+
+// Sparar hela tabellen via värden när den skiljer sig från det senast sparade. Tomma Koordinat Z
+// mark i efter fylls först i ur före, och cellerna skrivs om. Vid fel postas en omläsning (så att
+// tabellen inte byggs om mitt i sin egen händelse). Med radid får nya rader id först, så att raderna
+// i tabellen och i projektet har samma id. Svarar om det lyckades.
 bool PoleGrid::save()
 {
+    if (compares_) {
+        std::vector<pt::PoleRow> filled = filledRows();
+        if (filled != rows_) {
+            rows_ = std::move(filled);
+            refreshHeights();
+        }
+    }
     if (rowIds_)
         pt::assignRowIds(rows_);
     const auto toSave = pt::rowsToSave(rows_);

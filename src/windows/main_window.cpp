@@ -18,9 +18,11 @@
 #include "tableText/table_text.h"
 #include "platform/files.h"
 #include "platform/system.h"
+#include "poleMateSync/bodies.h"
 #include "version/version.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -570,6 +572,7 @@ void MainWindow::onLoad(glaze::Widget*, glaze::EventArgs&)
     restartAutosave();
     if (defaults && project_->isModified())
         startSave(SaveKind::Auto);
+    startPoleMate();
 }
 
 // Skriver förvalen i ett nytt projekt. Linorna kopieras ur linregistret med setDocConductor,
@@ -631,6 +634,7 @@ bool MainWindow::savePoles(Stage stage, const std::vector<kalkyl::poletable::Pol
         return false;
     }
     updateTitle();
+    notifyPoleMate();
     return true;
 }
 
@@ -751,10 +755,12 @@ void MainWindow::PoleHost::poleRenamed(const std::string& from, const std::strin
     window_.renameInRanges(stage_, from, to);
 }
 
-// Värden till PoleGrid: undermenyn Sträcka sist i snabbmenyn.
+// Värden till PoleGrid: undermenyn Sträcka sist i snabbmenyn, och i Stolptabell efter Hämta från PoleMate.
 void MainWindow::PoleHost::addMenuItems(glaze::Menu& menu, int row)
 {
     window_.addRangeMenuItems(stage_, menu, row);
+    if (stage_ == Stage::After)
+        window_.addGroundMenuItem(menu, row);
 }
 
 // Värden till PoleGrid: noten om sträckor i frågan Radera.
@@ -1285,6 +1291,7 @@ void MainWindow::copyBeforeToAfterAsked()
     if (auto settings = kalkyl::projectdb::autoSettings(*project_, Stage::After))
         autoAfter_ = settings.value();
     refreshAutomatic();
+    notifyPoleMate();
     setPoleStatus("Kopierade " + std::to_string(before.size()) + " rader från Stolptabell före.");
 }
 
@@ -1326,6 +1333,7 @@ void MainWindow::importPolesAsked()
     updateTitle();
     beforeGrid_->setRows(reloadPoles(Stage::Before));
     refreshAutomatic();
+    notifyPoleMate();
 
     const std::size_t count = dlg.importedRows().size();
     std::string status = "Importerade " + (count == 1 ? std::string("1 stolpe") : std::to_string(count) + " stolpar") +
@@ -1616,6 +1624,8 @@ void MainWindow::byggPmGridCommitted(glaze::Widget*, glaze::CellChangeArgs& e)
     if (ok) {
         refreshLineCalcs();
         refreshClash();
+        if (rowKey(kByggPmRows[def]) == kalkyl::projectdb::kProjectNameKey)
+            notifyPoleMate();
     }
 }
 
@@ -2923,11 +2933,13 @@ void MainWindow::onClosing(glaze::Widget*, glaze::CloseArgs& e)
 {
     if (closingConfirmed_) {
         autosaveTimer.stop();
+        stopPoleMate();
         return;
     }
     commitEdits();
     if (readOnly() || !project_->isModified()) {
         autosaveTimer.stop();
+        stopPoleMate();
         return;
     }
     if (saving_) {
@@ -2949,6 +2961,8 @@ void MainWindow::onClosing(glaze::Widget*, glaze::CloseArgs& e)
         e.cancel = true;
         outcome_ = Outcome::Exit;
         restartAutosave();
+    } else {
+        stopPoleMate();
     }
 }
 
@@ -3878,9 +3892,7 @@ void MainWindow::smslVisaBtnClicked(glaze::Widget*, glaze::ClickArgs&)
     if (span.state != cc::SpanState::Ready || it == clashCache_.end() || !it->second.result)
         return;
     ClashSpanDialog dlg;
-    const std::size_t nameDef = defIndexForKey(std::string(kalkyl::projectdb::kProjectNameKey));
-    const std::string projectName = nameDef < byggPmValues_.size() ? byggPmValues_[nameDef][0] : std::string();
-    dlg.setSpan(span, it->second, projectName);
+    dlg.setSpan(span, it->second, docProjectName());
     dlg.run(*this);
 }
 
@@ -4139,6 +4151,7 @@ bool MainWindow::editClashSettings(const std::function<void(cc::StoredSettings&)
 {
     cc::StoredSettings settings = clashSettings_;
     edit(settings);
+    const bool voltageChanged = settings.voltageKv != clashSettings_.voltageKv;
     const auto saved = kalkyl::projectdb::setClashSettings(*project_, settings);
     if (!saved) {
         gfx::log("Sammanslagningens inställningar kunde inte sparas: %s", saved.error().detail.c_str());
@@ -4149,6 +4162,8 @@ bool MainWindow::editClashSettings(const std::function<void(cc::StoredSettings&)
     }
     updateTitle();
     refreshClash();
+    if (voltageChanged)
+        notifyPoleMate();
     return true;
 }
 
@@ -5068,4 +5083,402 @@ void MainWindow::LocalIceSheetHost::addMenuItems(glaze::Menu& menu, const kalkyl
 void MainWindow::LocalIceSheetHost::showStatus(const std::string& text)
 {
     window_.setPoleStatus(text);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Synken mot PoleMate: glyfen i namnlisten, förbindelsen (libs/appLink) och logiken
+// (libs/poleMateSync). Allt körs i UI-tråden, och tiden drivs av EN en-gångs-timer (syncTimer_).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// Vänteintervallet medan en fråga till PoleMate är obesvarad: Link skickar om en fråga efter busy
+// utan att säga till, så fönstret tittar till med så här korta mellanrum tills svaret kommit.
+constexpr std::chrono::milliseconds kPoleMateWatch{250};
+
+// Ikonen i glyfen för en vy (ritade i src/polemate_icons.cpp).
+const char* poleMateIconName(const kalkyl::polematesync::View& view)
+{
+    using kalkyl::polematesync::Phase;
+    using kalkyl::polematesync::Status;
+    switch (view.status) {
+    case Status::Off:          return "PoleMateOff";
+    case Status::NotLinked:    return "PoleMateUnlinked";
+    case Status::WrongProject: return "PoleMateWrong";
+    case Status::Linked:
+        switch (view.phase) {
+        case Phase::Idle:    return "PoleMateOk";
+        case Phase::Pending:
+        case Phase::Syncing: return "PoleMateBusy";
+        case Phase::Problem: return "PoleMateProblem";
+        }
+        break;
+    }
+    return "PoleMateOff";
+}
+
+} // namespace
+
+// Skickar frågan till Link och räknar den som obesvarad tills svaret kommer. Efteråt får fönstret veta
+// att tiden kan ha ändrats.
+void MainWindow::PoleMateRequester::request(std::string op, kalkyl::applink::Json body, kalkyl::applink::Done done)
+{
+    ++pending_;
+    link_.request(std::move(op), std::move(body),
+                  [this, done = std::move(done)](const kalkyl::applink::Response& response) {
+                      if (pending_ > 0)
+                          --pending_;
+                      done(response);
+                      if (activity_)
+                          activity_();
+                  });
+    if (activity_)
+        activity_();
+}
+
+// Förbindelsen är klar när hello är besvarat.
+bool MainWindow::PoleMateRequester::ready() const
+{
+    return link_.ready();
+}
+
+// Skapar Link och Controller och kopplar ihop dem med fönstret: kopplingen läses ur projektet, Link
+// anropar Controller, och Controller sparar bokföringen och visar läget. Därefter börjar Link ansluta
+// till PoleMate (obegränsad väntan). Ett skrivskyddat projekt synkas med bokföringen i minnet.
+void MainWindow::startPoleMate()
+{
+    namespace pms = kalkyl::polematesync;
+    syncTimer_.setSingleShot(true);
+    syncTimer_.onTick = [this](glaze::Timer* sender, glaze::TimerArgs& e) { syncTimerTick(sender, e); };
+    syncBtn.onDropDown = [this] { fillSyncMenu(); };
+
+    poleMateLink_ = std::make_unique<kalkyl::applink::Link>(glaze::threads::defaultContext());
+    poleMateRequester_ = std::make_unique<PoleMateRequester>(*poleMateLink_, [this] { restartSyncTimer(); });
+    pms::Environment env;
+    env.log = [](const std::string& text) { gfx::log("PoleMate: %s", text.c_str()); };
+    poleMateCtrl_ = std::make_unique<pms::Controller>(*poleMateRequester_, env);
+
+    poleMateCtrl_->onView = [this](const pms::View& view) { poleMateViewChanged(view); };
+    poleMateCtrl_->onStateChanged = [this](const kalkyl::projectdb::PoleMateLink& link,
+                                           kalkyl::projectdb::LinkWrite how) { poleMateStateSaved(link, how); };
+    poleMateCtrl_->onUnlinked = [this] { poleMateUnlinked(); };
+    poleMateCtrl_->onDueChanged = [this] { restartSyncTimer(); };
+    poleMateCtrl_->onGroundHeights = [this](const std::vector<pms::GroundHeight>& heights, bool automatic) {
+        groundHeightsFetched(heights, automatic);
+    };
+
+    poleMateLink_->onReady = [this](const kalkyl::applink::HelloInfo& info) {
+        if (poleMateCtrl_)
+            poleMateCtrl_->connected(info);
+        restartSyncTimer();
+    };
+    poleMateLink_->onDown = [this](std::string reason) {
+        if (poleMateCtrl_)
+            poleMateCtrl_->disconnected(reason);
+        restartSyncTimer();
+    };
+    poleMateLink_->onEvent = [this](const kalkyl::applink::Event& event) {
+        if (poleMateCtrl_)
+            poleMateCtrl_->event(event);
+        restartSyncTimer();
+    };
+
+    std::optional<kalkyl::projectdb::PoleMateLink> stored;
+    if (auto read = kalkyl::projectdb::poleMateLink(*project_)) {
+        stored = std::move(read).value();
+    } else {
+        gfx::log("Kopplingen till PoleMate kunde inte läsas: %s", read.error().detail.c_str());
+    }
+    poleMateCtrl_->setLink(std::move(stored), !readOnly());
+    if (auto inputs = poleMateInputs())
+        poleMateCtrl_->setInputs(std::move(*inputs));
+    poleMateViewChanged(poleMateCtrl_->view());
+
+    poleMateLink_->start(pms::helloParams(KALKYL_VERSION));
+    restartSyncTimer();
+}
+
+// Stoppar timern och river Controller, förfrågaren och Link i den ordningen. Obesvarade frågor kastas
+// bort, och ingen återanropning kan nå fönstret efteråt.
+void MainWindow::stopPoleMate()
+{
+    syncTimer_.stop();
+    poleMateCtrl_.reset();
+    poleMateRequester_.reset();
+    poleMateLink_.reset();
+}
+
+// Projektnamn ur Dokumentations värden (byggPmValues_), som det står. Tomt när raden saknas.
+std::string MainWindow::docProjectName() const
+{
+    const std::size_t nameDef = defIndexForKey(std::string(kalkyl::projectdb::kProjectNameKey));
+    return nameDef < byggPmValues_.size() ? byggPmValues_[nameDef][0] : std::string();
+}
+
+// Läser Stolptabell före och efter ur projektet (radernas id står bara där), projektnamnet ur
+// Dokumentation (annars filnamnet utan ändelse) och spänningsnivån ur Sammanslagningens inställningar.
+std::optional<kalkyl::polematesync::Inputs> MainWindow::poleMateInputs()
+{
+    auto before = kalkyl::projectdb::poles(*project_, Stage::Before);
+    auto after = kalkyl::projectdb::poles(*project_, Stage::After);
+    if (!before || !after) {
+        const auto& error = !before ? before.error() : after.error();
+        gfx::log("Stolptabellerna kunde inte läsas till PoleMate: %s", error.detail.c_str());
+        return std::nullopt;
+    }
+    kalkyl::polematesync::Inputs inputs;
+    inputs.before = std::move(before.value());
+    inputs.after = std::move(after.value());
+
+    inputs.projectName = kalkyl::tabletext::trimmed(docProjectName());
+    if (inputs.projectName.empty()) {
+        std::string file = kalkyl::platform::fileName(project_->path());
+        const std::size_t dot = file.rfind('.');
+        if (dot != std::string::npos && dot > 0)
+            file.erase(dot);
+        inputs.projectName = file.empty() ? project_->info().name : file;
+    }
+    if (auto settings = kalkyl::projectdb::clashSettings(*project_))
+        inputs.voltageKv = settings.value().voltageKv;
+    return inputs;
+}
+
+// Något som synken bygger på är ändrat och sparat. Controller väntar kDebounce efter den senaste
+// ändringen innan ett pass startar.
+void MainWindow::notifyPoleMate()
+{
+    if (!poleMateCtrl_)
+        return;
+    if (auto inputs = poleMateInputs())
+        poleMateCtrl_->polesChanged(std::move(*inputs));
+    restartSyncTimer();
+}
+
+// Stoppar timern och startar den om till den första tidpunkt som Controller (väntetid), Link
+// (omsändning och ny anslutning) eller en obesvarad fråga (tittar till med kPoleMateWatch) väntar på.
+// Utan väntande tid står timern still.
+void MainWindow::restartSyncTimer()
+{
+    syncTimer_.stop();
+    if (!poleMateCtrl_ || !poleMateLink_)
+        return;
+    using Clock = std::chrono::steady_clock;
+    std::optional<Clock::time_point> due = poleMateCtrl_->nextDue();
+    if (const auto linkDue = poleMateLink_->nextDue(); linkDue && (!due || *linkDue < *due))
+        due = linkDue;
+    if (poleMateRequester_ && poleMateRequester_->pending() > 0) {
+        const auto watch = Clock::now() + kPoleMateWatch;
+        if (!due || watch < *due)
+            due = watch;
+    }
+    if (!due)
+        return;
+    const long long wait = std::chrono::duration_cast<std::chrono::milliseconds>(*due - Clock::now()).count();
+    syncTimer_.setInterval(static_cast<int>(std::clamp<long long>(wait, glaze::Timer::kMinIntervalMs, 3600000)));
+    syncTimer_.start();
+}
+
+// Tiden är inne: Link skickar om det som väntar, Controller startar ett pass om väntetiden har gått,
+// och timern startas om till nästa tidpunkt.
+void MainWindow::syncTimerTick(glaze::Timer*, glaze::TimerArgs&)
+{
+    if (!poleMateCtrl_ || !poleMateLink_)
+        return;
+    poleMateLink_->poll();
+    poleMateCtrl_->tick();
+    restartSyncTimer();
+}
+
+// Glyfens ikon och tooltip följer vyn. Menyn byggs först när den öppnas (fillSyncMenu).
+void MainWindow::poleMateViewChanged(const kalkyl::polematesync::View& view)
+{
+    poleMateView_ = view;
+    syncBtn.setImg(glaze::drawnIcon(poleMateIconName(view), 16, glaze::IconStyle::Auto));
+    syncBtn.setToolTip(view.text);
+}
+
+// Bygger menyn före varje öppning: statusraden (släckt) och sedan Koppla, Synka nu, Visa i PoleMate och
+// Koppla från, tända efter vad vyn tillåter. Statusraden står alltid kvar, så knappen öppnar alltid menyn.
+void MainWindow::fillSyncMenu()
+{
+    const kalkyl::polematesync::View& view = poleMateView_;
+    glaze::Menu& menu = syncBtn.menu();
+    menu.items.clear();
+    menu.addItem(view.text).enabled = false;
+    menu.addSeparator();
+
+    const bool relink = view.status == kalkyl::polematesync::Status::WrongProject && !view.linkedProject.empty();
+    const std::string project = view.poleMateProject.empty() ? std::string("PoleMate-projektet")
+                                                             : kalkyl::polematesync::quotedName(view.poleMateProject);
+    glaze::MenuItem& link = menu.addItem((relink ? "Koppla om till " : "Koppla till ") + project);
+    link.enabled = view.canLink;
+    link.onClick = [this] { poleMateLinkAsked(); };
+
+    glaze::MenuItem& sync = menu.addItem("Synka nu");
+    sync.enabled = view.canSync;
+    sync.onClick = [this] { poleMateSyncNow(); };
+
+    glaze::MenuItem& show = menu.addItem("Visa i PoleMate");
+    show.enabled = view.canShow;
+    show.onClick = [this] { poleMateShow(); };
+
+    glaze::MenuItem& unlink = menu.addItem("Koppla från");
+    unlink.enabled = view.canUnlink;
+    unlink.onClick = [this] { poleMateUnlinkAsked(); };
+}
+
+// Koppla till (eller om till) PoleMate-projektet som är öppet. Frågar först, och Controller skriver
+// kopplingen (en ändring i projektet) och startar en full synk.
+void MainWindow::poleMateLinkAsked()
+{
+    if (!poleMateCtrl_ || readOnly())
+        return;
+    commitEdits();
+    const kalkyl::polematesync::View view = poleMateCtrl_->view();
+    if (!view.canLink)
+        return;
+    const std::string target = kalkyl::polematesync::quotedName(view.poleMateProject);
+    std::string text = view.linkedProject.empty()
+                           ? "Koppla Kalkyl-projektet till PoleMate-projektet " + target + "?"
+                           : "Kalkyl-projektet är kopplat till " + kalkyl::polematesync::quotedName(view.linkedProject) +
+                                 ". Koppla om det till PoleMate-projektet " + target + "?";
+    text += kNl + kNl + "Kalkyl lägger ut de förändrade stolparna ±2 och en ledning där.";
+    if (glaze::messageBox(*this, text, "Koppla till PoleMate", glaze::MessageBoxButtons::YesNo,
+                          glaze::MessageBoxType::Confirmation) != glaze::DialogResult::Yes)
+        return;
+    if (!poleMateCtrl_)
+        return;
+    if (auto inputs = poleMateInputs())
+        poleMateCtrl_->setInputs(std::move(*inputs));
+    if (!poleMateCtrl_->link(view.poleMateProject))
+        setPoleStatus("Kopplingen till PoleMate gick inte att göra just nu.");
+    restartSyncTimer();
+}
+
+// Koppla från. Frågar först, och lagret och ledningen lämnas kvar i PoleMate.
+void MainWindow::poleMateUnlinkAsked()
+{
+    if (!poleMateCtrl_ || readOnly())
+        return;
+    commitEdits();
+    const kalkyl::polematesync::View view = poleMateCtrl_->view();
+    if (!view.canUnlink)
+        return;
+    const std::string text = "Koppla från PoleMate-projektet " + kalkyl::polematesync::quotedName(view.linkedProject) +
+                             "?" + kNl + kNl +
+                             "Lagret och ledningen ligger kvar i PoleMate, men Kalkyl uppdaterar dem inte längre.";
+    if (glaze::messageBox(*this, text, "Koppla från PoleMate", glaze::MessageBoxButtons::YesNo,
+                          glaze::MessageBoxType::Confirmation) != glaze::DialogResult::Yes)
+        return;
+    if (!poleMateCtrl_)
+        return;
+    poleMateCtrl_->unlink();
+    restartSyncTimer();
+}
+
+// Synka nu: färska indata och ett pass direkt, också för skuggningen som inte gick tidigare.
+void MainWindow::poleMateSyncNow()
+{
+    if (!poleMateCtrl_)
+        return;
+    commitEdits();
+    if (auto inputs = poleMateInputs())
+        poleMateCtrl_->setInputs(std::move(*inputs));
+    poleMateCtrl_->syncNow();
+    restartSyncTimer();
+}
+
+// Visa i PoleMate: kameran passas in på lagret. PoleMates fönster lyfts aldrig.
+void MainWindow::poleMateShow()
+{
+    if (poleMateCtrl_)
+        poleMateCtrl_->show();
+    restartSyncTimer();
+}
+
+// Snabbmenyn i Stolptabell efter. Posten kommer bara när höjder går att hämta (vyn) och minst en av de
+// markerade raderna, eller den högerklickade, har ett id på linjen i PoleMate. Klicket hämtar höjderna
+// för just de raderna, och svaret kommer till groundHeightsFetched.
+void MainWindow::addGroundMenuItem(glaze::Menu& menu, int row)
+{
+    if (readOnly() || !poleMateCtrl_ || !afterGrid_ || !poleMateCtrl_->view().canFetchGround)
+        return;
+    std::vector<int> picked = afterGrid_->selectedRows();
+    if (picked.empty() && row >= 0)
+        picked.push_back(row);
+    const auto& rows = afterGrid_->rows();
+    const std::vector<std::int64_t> onLine = poleMateCtrl_->groundRowIds();
+    std::vector<std::int64_t> ids;
+    for (const int m : picked) {
+        if (m < 0 || static_cast<std::size_t>(m) >= rows.size())
+            continue;
+        const std::int64_t id = rows[static_cast<std::size_t>(m)].id;
+        if (id > 0 && std::find(onLine.begin(), onLine.end(), id) != onLine.end())
+            ids.push_back(id);
+    }
+    if (ids.empty())
+        return;
+    glaze::MenuItem& entry = menu.addItem("Hämta från PoleMate");
+    entry.onClick = [this, ids] {
+        if (poleMateCtrl_)
+            poleMateCtrl_->fetchGround(ids);
+        restartSyncTimer();
+    };
+}
+
+// Höjderna ur profilen skrivs som Koordinat Z mark med flaggan hämtad från PoleMate i raderna med
+// samma id i Stolptabell efter. En rad som redan har samma text och flaggan lämnas orörd, och en
+// automatiskt hämtad höjd skrivs bara i en rad som fortfarande är märkt (annars har användaren
+// skrivit värdet själv). PoleGrid sparar ändringen som en vanlig redigering; inga ändrade rader
+// ger ingen sparning. Skrivskyddat gör ingenting.
+void MainWindow::groundHeightsFetched(const std::vector<kalkyl::polematesync::GroundHeight>& heights, bool automatic)
+{
+    if (readOnly() || !afterGrid_ || heights.empty())
+        return;
+    const bool changed = afterGrid_->changeHeights([&heights, automatic](std::vector<kalkyl::poletable::PoleRow>& rows) {
+        bool any = false;
+        for (const auto& h : heights) {
+            const auto it = std::find_if(rows.begin(), rows.end(),
+                                         [&h](const kalkyl::poletable::PoleRow& r) { return r.id == h.rowId; });
+            if (it == rows.end())
+                continue;
+            if (automatic && !it->zMarkPoleMate)
+                continue;
+            if (it->height == h.zText && it->zMarkPoleMate)
+                continue;
+            it->height = h.zText;
+            it->zMarkPoleMate = true;
+            any = true;
+        }
+        return any;
+    });
+    if (changed)
+        setPoleStatus("Koordinat Z mark hämtad från PoleMate.");
+}
+
+// Controller vill spara kopplingen. Koppla är en ändring i projektet (Modified), och synkens bokföring
+// skrivs tyst (Quiet): den gör varken projektet ändrat eller startar en automatisk sparning. Ett fel loggas.
+void MainWindow::poleMateStateSaved(const kalkyl::projectdb::PoleMateLink& link, kalkyl::projectdb::LinkWrite how)
+{
+    const auto saved = kalkyl::projectdb::setPoleMateLink(*project_, link, how);
+    if (!saved) {
+        gfx::log("Kopplingen till PoleMate kunde inte sparas: %s", saved.error().detail.c_str());
+        if (how == kalkyl::projectdb::LinkWrite::Modified)
+            setPoleStatus("Kopplingen till PoleMate kunde inte sparas. " + saved.error().message);
+        return;
+    }
+    if (how == kalkyl::projectdb::LinkWrite::Modified)
+        updateTitle();
+}
+
+// Koppla från: kopplingen och bokföringen tas bort ur projektet, vilket är en ändring.
+void MainWindow::poleMateUnlinked()
+{
+    const auto cleared = kalkyl::projectdb::clearPoleMateLink(*project_);
+    if (!cleared) {
+        gfx::log("Kopplingen till PoleMate kunde inte tas bort: %s", cleared.error().detail.c_str());
+        setPoleStatus("Kopplingen till PoleMate kunde inte tas bort. " + cleared.error().message);
+        return;
+    }
+    updateTitle();
 }

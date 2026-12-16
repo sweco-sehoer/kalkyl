@@ -628,10 +628,73 @@ void testCompareZFas2()
     CHECK(ah && ah->row == 2 && ah->column == kAh && ah->text == "300");
 }
 
+// fillEmptyHeights ger en tom Koordinat Z mark i efter värdet ur före när raden paras med en enda
+// rad i före, nollar flaggan och rör inga andra rader.
+void testFillEmptyHeights()
+{
+    const std::vector<PoleRow> before = appendixA();
+    std::vector<PoleRow> after = asAfter(before);
+    after[1].height.clear();                     // tom, före ifylld: fylls
+    after[1].zMarkPoleMate = true;
+    after[2].height.clear();                     // tom men raden är ändrad i Ah: fylls ändå
+    after[2].ah = "301";
+    after[3].height = "99.9";                    // har värde: orörd, flaggan står kvar
+    after[3].zMarkPoleMate = true;
+    after[4].pole = "ST0999";                    // ingen match i före: orörd
+    after[4].height.clear();
+    after[5] = PoleRow{};                        // helt tom rad: orörd
+
+    const std::vector<PoleRow> expected = [&] {
+        std::vector<PoleRow> e = after;
+        e[1].height = "42.5";
+        e[1].zMarkPoleMate = false;
+        e[2].height = "45.0";
+        return e;
+    }();
+    fillEmptyHeights(before, after);
+    CHECK(after == expected);
+    CHECK(after[3].height == "99.9" && after[3].zMarkPoleMate);
+    CHECK(after[4].height.empty());
+
+    // Dubblett i före: osäker rad, orörd.
+    std::vector<PoleRow> dupBefore = appendixA();
+    dupBefore[7].pole = "ST0106";
+    std::vector<PoleRow> dupAfter = asAfter(appendixA());
+    dupAfter[6].height.clear();
+    dupAfter[8].height.clear();                  // paras med en enda rad: fylls
+    const std::vector<PoleRow> dupExpected = [&] {
+        std::vector<PoleRow> e = dupAfter;
+        e[8].height = "44.0";
+        return e;
+    }();
+    fillEmptyHeights(dupBefore, dupAfter);
+    CHECK(dupAfter == dupExpected);
+    CHECK(dupAfter[6].height.empty());
+
+    // Före också tom: orörd, och flaggan står kvar.
+    std::vector<PoleRow> emptyBefore = appendixA();
+    emptyBefore[1].height.clear();
+    std::vector<PoleRow> emptyAfter = asAfter(emptyBefore);
+    emptyAfter[1].zMarkPoleMate = true;
+    const std::vector<PoleRow> emptyExpected = emptyAfter;
+    fillEmptyHeights(emptyBefore, emptyAfter);
+    CHECK(emptyAfter == emptyExpected);
+
+    // Tom efter och tom före ger inget fel.
+    std::vector<PoleRow> none;
+    fillEmptyHeights(before, none);
+    CHECK(none.empty());
+    std::vector<PoleRow> alone = asAfter(before);
+    alone[0].height.clear();
+    fillEmptyHeights({}, alone);
+    CHECK(alone[0].height.empty());
+}
+
 } // namespace
 
 int main()
 {
+    testFillEmptyHeights();
     testFindRange();
     testSpanPoles();
     testCoordinateSpans();

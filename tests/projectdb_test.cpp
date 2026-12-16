@@ -555,24 +555,24 @@ clashcalc::StoredSettings fullClashSettings()
     return s;
 }
 
-// SQL-frågan som räknar de tjugotre tabellerna i schemat.
+// SQL-frågan som räknar de tjugofem tabellerna i schemat.
 const char* const kSchemaTablesSql =
     "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('project', "
     "'project_conductor', 'doc_value', 'normal_span', 'normal_span_pole', 'doc_normal_span', "
     "'line_calc', 'line_calc_case', 'doc_line_calc', 'pole_before', 'pole_after', 'auto_mode', "
     "'auto_calc', 'pole_import', 'pole_import_column', 'pole_import_row', 'pole_import_cell', "
-    "'line_height_span', 'line_height_pole', 'clash_settings', 'clash_pole', 'clash_span', 'local_ice_calc')";
+    "'line_height_span', 'line_height_pole', 'clash_settings', 'clash_pole', 'clash_span', 'local_ice_calc', 'polemate_link', 'polemate_object')";
 
-// Ett nytt projekt har alla tjugotre tabellerna i schemat.
+// Ett nytt projekt har alla tjugofem tabellerna i schemat.
 void testSchemaTables()
 {
     auto created = projectdb::ProjectDb::create(join(g_share, "Tabeller.kalkyl"), "Tabeller", options());
     CHECK(created.ok());
     if (!created.ok())
         return;
-    CHECK(countIn(created.value(), kSchemaTablesSql) == 23);
+    CHECK(countIn(created.value(), kSchemaTablesSql) == 25);
     CHECK(countIn(created.value(), "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(projectdb::kSchemaVersion == 15);
 }
 
 // Skapar en projektfil med bara tabellen project, som i v0.1.0, och angiven user_version.
@@ -613,7 +613,7 @@ void testMigrateFromV010()
         CHECK(p.info().createdUtc == "2026-11-23T12:00:00Z");
         CHECK(p.info().createdWith == "Kalkyl 0.1.0");
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 23);
+        CHECK(countIn(p, kSchemaTablesSql) == 25);
         CHECK(projectdb::setDocValue(p, {"temp_max", "45", "Migrerad"}).ok());
         CHECK(publishNow(p));
         p.close();
@@ -699,7 +699,7 @@ void testDocValues()
 
 // Projektnamn och Projektnummer (gruppen Projekt i Dokumentation): nycklarna, tur och retur med
 // referens genom publicering och ny öppning, inledande nollor som text, tomt värde med referens,
-// och att båda tomma tar bort raden. Schemat är oförändrat (steg 13, 23 tabeller).
+// och att båda tomma tar bort raden. Schemat är oförändrat (steg 14, 25 tabeller).
 void testProjectKeys()
 {
     CHECK(projectdb::kProjectNameKey == "project_name");
@@ -710,8 +710,8 @@ void testProjectKeys()
     if (!created.ok())
         return;
     projectdb::ProjectDb& p = created.value();
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
-    CHECK(projectdb::kSchemaVersion == 13);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
+    CHECK(projectdb::kSchemaVersion == 15);
     CHECK(projectdb::setDocValue(p, {std::string(projectdb::kProjectNameKey), "Luftledning åäö 379–380", "Offert åäö"}).ok());
     CHECK(projectdb::setDocValue(p, {std::string(projectdb::kProjectNumberKey), "007", "Uppdrag 1"}).ok());
     CHECK(publishNow(p));
@@ -1309,7 +1309,7 @@ void testMigrateFromV020()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 23);
+        CHECK(countIn(p, kSchemaTablesSql) == 25);
         checkV020Data(p);
 
         auto none = projectdb::lineCalcs(p);
@@ -2381,7 +2381,7 @@ void testMigrateFromV040()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 23);
+        CHECK(countIn(p, kSchemaTablesSql) == 25);
         CHECK(countIn(p, "SELECT count(*) FROM pole_import") == 0);
         {
             auto none = projectdb::lastPoleImport(p);
@@ -2475,7 +2475,7 @@ INSERT INTO auto_mode(stage, enabled, phase_from, phase_to) VALUES ('before', 0,
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     CHECK(countIn(p, "SELECT count(*) FROM pole_import_cell") == 0);
     auto none = projectdb::lastPoleImport(p);
     CHECK(none.ok() && !none.value().has_value());
@@ -2523,7 +2523,7 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262'),
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     checkV040Data(p, false);
     auto after = projectdb::poles(p, Stage::After);
     CHECK(after.ok() && after.value().size() == 2);
@@ -2655,7 +2655,7 @@ void testMigrateFromV030()
         }
         projectdb::ProjectDb& p = opened.value();
         CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-        CHECK(countIn(p, kSchemaTablesSql) == 23);
+        CHECK(countIn(p, kSchemaTablesSql) == 25);
         checkV030Data(p);
         auto none = projectdb::polesBefore(p);
         CHECK(none.ok() && none.value().empty());
@@ -4094,8 +4094,8 @@ VALUES (0, 'ST0378', '363', NULL, '348', NULL, NULL, '44.19', '255/262', '362', 
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 13);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE row_id = position + 1") == 3);
     CHECK(countIn(p, "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'pole_after_row_id'") == 1);
     CHECK(countIn(p, "SELECT count(*) FROM line_height_span") == 0);
@@ -4169,8 +4169,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (3, '265.9');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 13);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_after') WHERE name = 'coord_z_fas2'") == 1);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_before') WHERE name = 'coord_z_fas2'") == 0);
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NULL") == 3);
@@ -4288,6 +4288,70 @@ void testPoleZFas2()
     for (const poletable::PoleRow& row : back)
         CHECK(row.zFas2.empty());
     CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE coord_z_fas2 IS NOT NULL") == 0);
+}
+
+// Koordinat Z mark från PoleMate (z_mark_source): flaggan sparas bara i efter, läses tillbaka, nollas
+// när den tas bort, följer med publicering och omöppning, och kopieringen från före ger NULL.
+void testPoleZMarkSource()
+{
+    std::optional<projectdb::ProjectDb> opened;
+    if (!openTestProject("Z mark", opened))
+        return;
+    projectdb::ProjectDb& p = *opened;
+
+    // Efter: flaggan på rad 0 och 2, inte på rad 1.
+    std::vector<poletable::PoleRow> rows = {poleRow("A", "300", "", "", "", "", "47.512", ""),
+                                            poleRow("B", "300", "", "", "", "", "48", ""),
+                                            poleRow("C", "300", "", "", "", "", "49.5", "")};
+    rows[0].zMarkPoleMate = true;
+    rows[2].zMarkPoleMate = true;
+    CHECK(projectdb::setPoles(p, Stage::After, rows).ok());
+    std::vector<poletable::PoleRow> back = afterRows(p);
+    CHECK(back.size() == 3);
+    if (back.size() == 3) {
+        CHECK(back[0].zMarkPoleMate && !back[1].zMarkPoleMate && back[2].zMarkPoleMate);
+        CHECK(back[0].height == "47.512" && back[2].height == "49.5");
+    }
+    CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE z_mark_source = 'polemate'") == 2);
+    CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE z_mark_source IS NULL") == 1);
+
+    // Före: flaggan sparas aldrig, och före har ingen sådan kolumn.
+    CHECK(projectdb::setPolesBefore(p, rows).ok());
+    auto before = projectdb::polesBefore(p);
+    CHECK(before.ok() && before.value().size() == 3);
+    if (before.ok())
+        for (const poletable::PoleRow& row : before.value())
+            CHECK(!row.zMarkPoleMate);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_before') WHERE name = 'z_mark_source'") == 0);
+
+    // Flaggan följer med publicering och omöppning.
+    CHECK(publishNow(p));
+    const std::string path = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(path, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    projectdb::ProjectDb& q = reopened.value();
+    back = afterRows(q);
+    CHECK(back.size() == 3);
+    if (back.size() == 3)
+        CHECK(back[0].zMarkPoleMate && !back[1].zMarkPoleMate && back[2].zMarkPoleMate);
+
+    // Flaggan tas bort: raden sparas utan den, och de andra står kvar.
+    back[0].zMarkPoleMate = false;
+    CHECK(projectdb::setPoles(q, Stage::After, back).ok());
+    back = afterRows(q);
+    CHECK(back.size() == 3 && !back[0].zMarkPoleMate && back[2].zMarkPoleMate);
+    CHECK(countIn(q, "SELECT count(*) FROM pole_after WHERE z_mark_source = 'polemate'") == 1);
+
+    // Kopieringen från före ger NULL på alla rader.
+    CHECK(projectdb::copyBeforeToAfter(q).ok());
+    back = afterRows(q);
+    CHECK(back.size() == 3);
+    for (const poletable::PoleRow& row : back)
+        CHECK(!row.zMarkPoleMate);
+    CHECK(countIn(q, "SELECT count(*) FROM pole_after WHERE z_mark_source IS NOT NULL") == 0);
 }
 
 // ---- Sammanslagningens indata ----
@@ -4739,8 +4803,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (3, '265.9');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 13);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     CHECK(countIn(p, "SELECT count(*) FROM clash_settings") == 0);
     CHECK(countIn(p, "SELECT count(*) FROM clash_pole") == 0);
     auto defaults = projectdb::clashSettings(p);
@@ -4825,8 +4889,8 @@ VALUES (1, 'suspension', 'B2', '-12', '0', '12', '0', '-6.85', '5', '6.85', '5',
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 13);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_settings') "
                      "WHERE name IN ('holder_m', 'holder_kg', 'same_swing')") == 0);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_pole') "
@@ -4921,8 +4985,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (1, '273.29');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 13);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('clash_pole') "
                      "WHERE name IN ('av1_m', 'av2_m', 'av3_m', 'top_av_m', 'top_av_fas2')") == 5);
     CHECK(countIn(p, "SELECT count(*) FROM clash_span") == 0);
@@ -5633,7 +5697,7 @@ void testLocalIceEvaluate()
 }
 
 // Ett projekt med steg 12 (user_version 12, som i commit 92c4292 med sammanslagning och linhöjder)
-// migreras till steg 13: allt gammalt finns kvar, local_ice_calc finns och är tom, Lokal islast i
+// migreras till det senaste steget: allt gammalt finns kvar, local_ice_calc finns och är tom, Lokal islast i
 // Dokumentation saknas och ger förvalet 10 N/m, och beräkningarna och värdet i ByggPM (30) finns kvar
 // efter publicering och omöppning.
 void testMigrateFromStep12()
@@ -5682,8 +5746,8 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (1, '273.29');
     }
     projectdb::ProjectDb& p = opened.value();
     CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
-    CHECK(projectdb::kSchemaVersion == 13);
-    CHECK(countIn(p, kSchemaTablesSql) == 23);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
     CHECK(countIn(p, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'local_ice_calc'") == 1);
     CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc") == 0);
     CHECK(iceCalcsOf(p).empty());
@@ -5749,6 +5813,347 @@ INSERT INTO line_height_pole(row_id, top_av) VALUES (1, '273.29');
         const projectdb::LocalIceEvaluation evManual = projectdb::evaluateLocalIce(sources.value(), manual);
         CHECK(evManual.linked.byggPmIceText.empty() && evManual.effective.fields[kIceField].text == "20");
     }
+}
+
+// Ett projekt med steg 13 (user_version 13, som i commit d113d35 med Lokal islast) migreras till steg 14:
+// allt gammalt finns kvar (Stolptabell efter, en Lokal islast och Dokumentation), polemate_link och
+// polemate_object finns och är tomma, ingen koppling läses, och en sparad koppling med två objekt
+// finns kvar efter publicering och omöppning.
+void testMigrateFromStep13()
+{
+    const std::string path = join(g_share, "Från steg 13.kalkyl");
+    if (!writeV040Project(path))
+        return;
+    {
+        auto d = db::Database::open(path, db::OpenOptions{});
+        CHECK(d.ok());
+        if (!d.ok())
+            return;
+        bool ok = d.value().exec(std::string(projectdb::dev::kStep5)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep6)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep7)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep8)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep9)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep10)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep11)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep12)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep13)).ok();
+        ok = ok && d.value().exec(R"sql(
+PRAGMA user_version = 13;
+INSERT INTO pole_after(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av2, av3, row_id, coord_z_fas2)
+VALUES (0, 'ST0378', '363', '350', '348', '6512240.85', '674000', '44.19', '', '362', '360', 1, '68.133'),
+       (1, 'ST0379', '340', '345', '320', '6512300', '674060', '41.5', '', '341', '342', 2, '66.5'),
+       (2, 'ST0380', '330', '335', '310', '6512360', '674120', '40.5', '', '331', '332', 3, NULL);
+INSERT INTO local_ice_calc(id, kind, row_a, row_b, mode, note, ice_n_per_m, created_utc, modified_utc)
+VALUES (1, 'automatic', 1, 2, 'new', 'Islast åäö', '25', '2026-12-15T10:00:00Z', '2026-12-15T10:00:00Z');
+INSERT INTO doc_value(key, value, reference) VALUES ('local_ice', '30', '');
+)sql").ok();
+        CHECK(ok);
+        if (!ok)
+            return;
+    }
+    CHECK(scalar(path, "PRAGMA user_version") == 13);
+
+    auto opened = projectdb::ProjectDb::open(path, options());
+    CHECK(opened.ok());
+    if (!opened.ok()) {
+        std::cerr << opened.error().message << " / " << opened.error().detail << std::endl;
+        return;
+    }
+    projectdb::ProjectDb& p = opened.value();
+    CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
+    CHECK(countIn(p, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                     "('polemate_link', 'polemate_object')") == 2);
+    CHECK(countIn(p, "SELECT count(*) FROM polemate_link") == 0);
+    CHECK(countIn(p, "SELECT count(*) FROM polemate_object") == 0);
+    auto none = projectdb::poleMateLink(p);
+    CHECK(none.ok() && !none.value().has_value());
+
+    // De gamla raderna står kvar orörda.
+    const std::vector<poletable::PoleRow> after = afterRows(p);
+    CHECK(after.size() == 3 && after[0].pole == "ST0378" && after[0].id == 1 && after[0].zFas2 == "68.133");
+    CHECK(after.size() == 3 && after[0].north =="6512240.85" && after[2].id == 3 && after[2].zFas2.empty());
+    CHECK(countIn(p, "SELECT count(*) FROM local_ice_calc") == 1);
+    CHECK(textIn(p, "SELECT note FROM local_ice_calc WHERE id = 1") == "Islast åäö");
+    CHECK(iceCalcsOf(p).size() == 1);
+    CHECK(textIn(p, "SELECT value FROM doc_value WHERE key = 'local_ice'") == "30");
+
+    // Projektet är oförändrat efter migreringen, och en sparad koppling följer med publiceringen.
+    projectdb::PoleMateLink link;
+    link.projectName = "Exempel åäö";
+    link.keyPrefix = "kalkyl-3f9a12c4";
+    link.revision = 7;
+    link.objects = {{"kalkyl-3f9a12c4-stolpar", "poles", "abcdef0123456789", "none", "none", "2026-12-16T09:00:00Z"},
+                    {"kalkyl-3f9a12c4-ledning", "line", "0123456789abcdef", "ready", "license_missing", ""}};
+    CHECK(projectdb::setPoleMateLink(p, link, projectdb::LinkWrite::Modified).ok());
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    auto back = projectdb::poleMateLink(reopened.value());
+    CHECK(back.ok() && back.value().has_value());
+    if (back.ok() && back.value()) {
+        CHECK(back.value()->projectName == "Exempel åäö" && back.value()->revision == 7);
+        CHECK(back.value()->objects.size() == 2);
+    }
+    CHECK(afterRows(reopened.value()).size() == 3);
+}
+
+// Ett projekt med steg 14 (user_version 14, som hos användaren, med polemate-tabellerna) migreras till steg 15:
+// z_mark_source finns i pole_after men inte i pole_before, flaggan är falsk på alla rader, alla gamla data
+// och kopplingen står kvar, och en satt flagga överlever sparning, publicering och omöppning.
+void testMigrateFromStep14()
+{
+    const std::string path = join(g_share, "Från steg 14.kalkyl");
+    if (!writeV040Project(path))
+        return;
+    {
+        auto d = db::Database::open(path, db::OpenOptions{});
+        CHECK(d.ok());
+        if (!d.ok())
+            return;
+        bool ok = d.value().exec(std::string(projectdb::dev::kStep5)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep6)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep7)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep8)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep9)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep10)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep11)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep12)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep13)).ok();
+        ok = ok && d.value().exec(std::string(projectdb::dev::kStep14)).ok();
+        ok = ok && d.value().exec(R"sql(
+PRAGMA user_version = 14;
+INSERT INTO pole_after(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl, av2, av3, row_id, coord_z_fas2)
+VALUES (0, 'ST0378', '363', '350', '348', '6512240.85', '674000', '44.19', '', '362', '360', 1, '68.133'),
+       (1, 'ST0379', '340', '345', '320', '6512300', '674060', '41.5', '', '341', '342', 2, '66.5'),
+       (2, 'ST0380', '330', '335', '310', '6512360', '674120', '40.5', '', '331', '332', 3, NULL);
+INSERT INTO polemate_link(id, project_name, key_prefix, crs, zoomed, revision, linked_utc)
+VALUES (1, 'Exempel åäö', 'kalkyl-3f9a12c4', 3006, 1, 4, '2026-12-16T09:00:00Z');
+INSERT INTO polemate_object(key, role, signature, profile, point_cloud)
+VALUES ('kalkyl-3f9a12c4-ledning', 'line', '0123456789abcdef', 'ready', 'none'),
+       ('kalkyl-3f9a12c4-stolpar', 'poles', 'abcdef0123456789', 'none', 'none');
+INSERT INTO doc_value(key, value, reference) VALUES ('local_ice', '30', '');
+)sql").ok();
+        CHECK(ok);
+        if (!ok)
+            return;
+    }
+    CHECK(scalar(path, "PRAGMA user_version") == 14);
+
+    auto opened = projectdb::ProjectDb::open(path, options());
+    CHECK(opened.ok());
+    if (!opened.ok()) {
+        std::cerr << opened.error().message << " / " << opened.error().detail << std::endl;
+        return;
+    }
+    projectdb::ProjectDb& p = opened.value();
+    CHECK(countIn(p, "PRAGMA user_version") == projectdb::kSchemaVersion);
+    CHECK(projectdb::kSchemaVersion == 15);
+    CHECK(countIn(p, kSchemaTablesSql) == 25);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_after') WHERE name = 'z_mark_source'") == 1);
+    CHECK(countIn(p, "SELECT count(*) FROM pragma_table_info('pole_before') WHERE name = 'z_mark_source'") == 0);
+    CHECK(countIn(p, "SELECT count(*) FROM pole_after WHERE z_mark_source IS NOT NULL") == 0);
+
+    // De gamla raderna står kvar och flaggan är falsk.
+    std::vector<poletable::PoleRow> after = afterRows(p);
+    CHECK(after.size() == 3);
+    if (after.size() != 3)
+        return;
+    CHECK(after[0].pole == "ST0378" && after[0].id == 1 && after[0].zFas2 == "68.133" && after[0].height == "44.19");
+    CHECK(after[1].north == "6512300" && after[2].id == 3 && after[2].zFas2.empty());
+    for (const poletable::PoleRow& row : after)
+        CHECK(!row.zMarkPoleMate);
+    CHECK(textIn(p, "SELECT value FROM doc_value WHERE key = 'local_ice'") == "30");
+
+    // Kopplingen står kvar.
+    auto link = projectdb::poleMateLink(p);
+    CHECK(link.ok() && link.value().has_value());
+    if (link.ok() && link.value()) {
+        CHECK(link.value()->projectName == "Exempel åäö" && link.value()->revision == 4);
+        CHECK(link.value()->objects.size() == 2);
+    }
+
+    // En satt flagga sparas, publiceras och finns kvar efter omöppning.
+    after[1].zMarkPoleMate = true;
+    CHECK(projectdb::setPoles(p, Stage::After, after).ok());
+    CHECK(afterRows(p)[1].zMarkPoleMate);
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+    CHECK(reopened.ok());
+    if (!reopened.ok())
+        return;
+    const std::vector<poletable::PoleRow> again = afterRows(reopened.value());
+    CHECK(again.size() == 3);
+    if (again.size() == 3) {
+        CHECK(!again[0].zMarkPoleMate && again[1].zMarkPoleMate && !again[2].zMarkPoleMate);
+        CHECK(again[1].id == 2 && again[0].zFas2 == "68.133");
+    }
+    auto linkAgain = projectdb::poleMateLink(reopened.value());
+    CHECK(linkAgain.ok() && linkAgain.value().has_value() && linkAgain.value()->objects.size() == 2);
+}
+
+// Kopplingen till PoleMate: tur och retur med två objekt (nycklarna i ordning, standardvärden, tidsstämpel
+// som sätts när linkedUtc är tom), att setPoleMateLink ersätter allt, ogiltiga värden ger Invalid utan
+// ändring, Quiet räknar inte upp revisionen men Modified gör det, och clearPoleMateLink tömmer båda
+// tabellerna. Ett skrivskyddat projekt ger AccessDenied i alla skrivvägar.
+void testPoleMateLink()
+{
+    const std::string path = join(g_share, "PoleMate.kalkyl");
+    auto created = projectdb::ProjectDb::create(path, "PoleMate", options());
+    CHECK(created.ok());
+    if (!created.ok())
+        return;
+    projectdb::ProjectDb& p = created.value();
+    CHECK(publishNow(p));
+    CHECK(!p.isModified());
+
+    // Ingen koppling från början, och att tömma den är ingen ändring.
+    auto none = projectdb::poleMateLink(p);
+    CHECK(none.ok() && !none.value().has_value());
+    CHECK(projectdb::clearPoleMateLink(p).ok());
+    CHECK(p.revision() == 0 && !p.isModified());
+
+    projectdb::PoleMateLink link;
+    link.projectName = "Exempel åäö";
+    link.keyPrefix = "kalkyl-3f9a12c4";
+    link.objects = {{"kalkyl-3f9a12c4-ledning", "line", "", "none", "none", ""},
+                    {"kalkyl-3f9a12c4-stolpar", "poles", "00ff00ff00ff00ff", "requested", "failed", "2026-12-16T09:00:00Z"}};
+
+    // Modified räknas som en ändring och sätter linkedUtc när den är tom.
+    const std::uint64_t r0 = p.revision();
+    CHECK(projectdb::setPoleMateLink(p, link, projectdb::LinkWrite::Modified).ok());
+    CHECK(p.revision() == r0 + 1 && p.isModified());
+    auto back = projectdb::poleMateLink(p);
+    CHECK(back.ok() && back.value().has_value());
+    if (back.ok() && back.value()) {
+        const projectdb::PoleMateLink& b = *back.value();
+        CHECK(b.projectName == "Exempel åäö" && b.keyPrefix == "kalkyl-3f9a12c4");
+        CHECK(b.crs == 3006 && !b.zoomed && b.revision == 0 && b.syncedUtc.empty());
+        CHECK(!b.linkedUtc.empty());
+        CHECK(b.objects.size() == 2);
+        if (b.objects.size() == 2) {
+            // Nyckelordning: ledning före stolpar.
+            CHECK(b.objects[0].key == "kalkyl-3f9a12c4-ledning" && b.objects[0].role == "line");
+            CHECK(b.objects[0].profile == "none" && b.objects[0].pointCloud == "none" &&
+                  b.objects[0].signature.empty() && b.objects[0].syncedUtc.empty());
+            CHECK(b.objects[1].key == "kalkyl-3f9a12c4-stolpar" && b.objects[1].role == "poles");
+            CHECK(b.objects[1].signature == "00ff00ff00ff00ff" && b.objects[1].profile == "requested" &&
+                  b.objects[1].pointCloud == "failed" && b.objects[1].syncedUtc == "2026-12-16T09:00:00Z");
+        }
+    }
+    CHECK(publishNow(p));
+    CHECK(!p.isModified());
+
+    // Quiet skriver bokföringen utan att projektet blir ändrat, och ersätter allt.
+    projectdb::PoleMateLink quiet = back.value().value_or(link);
+    quiet.zoomed = true;
+    quiet.revision = 9;
+    quiet.syncedUtc = "2026-12-16T09:30:00Z";
+    quiet.crs = 3006;
+    quiet.objects.resize(1);
+    quiet.objects[0].profile = "ready";
+    quiet.objects[0].pointCloud = "ready";
+    const std::uint64_t r1 = p.revision();
+    CHECK(projectdb::setPoleMateLink(p, quiet, projectdb::LinkWrite::Quiet).ok());
+    CHECK(p.revision() == r1 && !p.isModified());
+    auto again = projectdb::poleMateLink(p);
+    CHECK(again.ok() && again.value().has_value());
+    if (again.ok() && again.value()) {
+        CHECK(again.value()->zoomed && again.value()->revision == 9);
+        CHECK(again.value()->syncedUtc == "2026-12-16T09:30:00Z");
+        CHECK(again.value()->linkedUtc == quiet.linkedUtc);
+        CHECK(again.value()->objects.size() == 1 && again.value()->objects[0].profile == "ready" &&
+              again.value()->objects[0].pointCloud == "ready");
+    }
+
+    // Den tysta bokföringen följer med vid nästa Spara och finns kvar efter omöppning.
+    CHECK(projectdb::setDocValue(p, {"temp_max", "40", ""}).ok());
+    CHECK(publishNow(p));
+    const std::string reopenPath = p.path();
+    p.close();
+    {
+        auto reopened = projectdb::ProjectDb::open(reopenPath, options());
+        CHECK(reopened.ok());
+        if (!reopened.ok())
+            return;
+        auto kept = projectdb::poleMateLink(reopened.value());
+        CHECK(kept.ok() && kept.value().has_value() && kept.value()->revision == 9 && kept.value()->zoomed);
+        CHECK(kept.ok() && kept.value() && kept.value()->objects.size() == 1);
+
+        // Ogiltiga värden ger Invalid och ändrar ingenting eller räknar upp revisionen.
+        projectdb::ProjectDb& q = reopened.value();
+        const std::uint64_t r2 = q.revision();
+        const auto invalid = [&](const projectdb::PoleMateLink& bad) {
+            auto r = projectdb::setPoleMateLink(q, bad, projectdb::LinkWrite::Modified);
+            CHECK(!r.ok() && r.error().code == ErrorCode::Invalid);
+        };
+        projectdb::PoleMateLink bad = link;
+        bad.projectName = "  ";
+        invalid(bad);
+        bad = link;
+        bad.keyPrefix.clear();
+        invalid(bad);
+        bad = link;
+        bad.revision = -1;
+        invalid(bad);
+        bad = link;
+        bad.crs = 0;
+        invalid(bad);
+        bad = link;
+        bad.objects[0].key.clear();
+        invalid(bad);
+        bad = link;
+        bad.objects[1].key = bad.objects[0].key;
+        invalid(bad);
+        bad = link;
+        bad.objects[0].profile = "klar";
+        invalid(bad);
+        bad = link;
+        bad.objects[0].pointCloud = "klar";
+        invalid(bad);
+        CHECK(q.revision() == r2);
+        auto unchanged = projectdb::poleMateLink(q);
+        CHECK(unchanged.ok() && unchanged.value() && unchanged.value()->objects.size() == 1 &&
+              unchanged.value()->revision == 9);
+
+        // clearPoleMateLink tömmer båda tabellerna och räknas som en ändring.
+        CHECK(projectdb::clearPoleMateLink(q).ok());
+        CHECK(q.revision() == r2 + 1);
+        CHECK(countIn(q, "SELECT count(*) FROM polemate_link") == 0);
+        CHECK(countIn(q, "SELECT count(*) FROM polemate_object") == 0);
+        auto cleared = projectdb::poleMateLink(q);
+        CHECK(cleared.ok() && !cleared.value().has_value());
+
+        // En koppling går att skriva igen, med ett helt nytt objektval.
+        CHECK(projectdb::setPoleMateLink(q, link, projectdb::LinkWrite::Quiet).ok());
+        CHECK(countIn(q, "SELECT count(*) FROM polemate_object") == 2);
+        CHECK(publishNow(q));
+    }
+
+    // Skrivskyddat: båda skrivvägarna och clear ger AccessDenied, och läsningen fungerar.
+    auto ro = projectdb::ProjectDb::open(reopenPath, options(projectdb::Access::ReadOnly));
+    CHECK(ro.ok());
+    if (!ro.ok())
+        return;
+    projectdb::ProjectDb& r = ro.value();
+    CHECK(projectdb::poleMateLink(r).ok());
+    const auto denied = [](const core::Result<void>& res) {
+        CHECK(!res.ok() && res.error().code == ErrorCode::AccessDenied);
+    };
+    denied(projectdb::setPoleMateLink(r, link, projectdb::LinkWrite::Modified));
+    denied(projectdb::setPoleMateLink(r, link, projectdb::LinkWrite::Quiet));
+    denied(projectdb::clearPoleMateLink(r));
+    CHECK(r.revision() == 0);
+    auto stillThere = projectdb::poleMateLink(r);
+    CHECK(stillThere.ok() && stillThere.value() && stillThere.value()->objects.size() == 2);
 }
 
 // Provprojektet för röktestet: ligger kvar i KALKYL_PROV_DIR och är stängt och olåst. Det har
@@ -5881,6 +6286,10 @@ int main()
     testMigrateFromStep10();
     testMigrateFromStep11();
     testMigrateFromStep12();
+    testMigrateFromStep13();
+    testMigrateFromStep14();
+    testPoleZMarkSource();
+    testPoleMateLink();
     testLocalIceCalcs();
     testLocalIceFollowsRows();
     testLocalIceLinks();

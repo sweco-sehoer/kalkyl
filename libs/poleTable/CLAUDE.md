@@ -34,5 +34,7 @@ Det beror på `tableText` och delas av `projectdb` (lagringen och valideringen),
   Det används bara i Stolptabell efter (> 0 och unikt i tabellen, 0 = inget id än) och är alltid 0 i före. Linhöjderna hänger på det.
   `operator==` på `PoleRow` tar med id:t. `applyEdits` ger nya rader bortom slutet id 0 och låter id:t i en befintlig rad stå kvar, och `rowsToSave` och `trimTrailingEmptyRows` behåller id:na.
   `assignRowIds` ger varje rad med id ≤ 0, eller med ett id som redan stått tidigare i listan, nästa lediga id (högsta id + 1) i tabellens ordning och rör inget annat.
+- **Hämtad från PoleMate** (`PoleRow::zMarkPoleMate`, `bool`) betyder att Koordinat Z mark i Stolptabell efter kommer från PoleMates profil. Den är inget fält: den ingår inte i `kFieldCount`, `field`, `isEmptyRow`, `acceptField`, `displayText`, `copyText`, `firstInvalidColumn` eller jämförelsen med före, och är alltid falsk i före.
+  `operator==` tar med den. `applyEdits` nollar den vid varje ändring av `kHeight` (värdet blir manuellt), och `rowsToSave` och `trimTrailingEmptyRows` behåller den.
 - **Tomma rader:** `rowsToSave` behåller tomma rader mitt i tabellen och tar bara bort tomma rader sist.
   `applyEdits` lägger till tomma rader fram till en ändrad rad bortom slutet.

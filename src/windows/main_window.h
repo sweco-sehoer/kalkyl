@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "anCalc/normal_span.h"
+#include "appLink/link.h"
 #include "autoMode/auto_mode.h"
 #include "clashCalc/clash_calc.h"
 #include "clashCalc/clash_input.h"
@@ -24,6 +25,7 @@
 #include "lineHeight/line_height.h"
 #include "lineHeightSheet/line_height_sheet.h"
 #include "poleGrid/pole_grid.h"
+#include "poleMateSync/controller.h"
 #include "poleTable/pole_table.h"
 #include "poleView/pole_view.h"
 #include "projectdb/project_data.h"
@@ -43,6 +45,7 @@ public:
 
 private:
     glaze::Timer autosaveTimer;
+    glaze::ToolButton syncBtn;
     glaze::ToolButton themeBtn;
     glaze::TabControl flikar;
     glaze::TabPage byggPmSida;
@@ -770,6 +773,76 @@ private:
     // Ändrade värden i Indata (en cell, inklistring eller Delete): varje text sätts som eget värde.
     void applyLocalIceEdits(const std::vector<kalkyl::sheetgrid::CellEdit>& edits);
 
+    // ---- Synken mot PoleMate. Förbindelsen (Link) och logiken (Controller) ägs av fönstret och
+    // lever mellan onLoad och stängningen. Allt körs i UI-tråden.
+
+    // Förbindelsen som Controller frågar genom. Den skickar frågorna vidare till Link och räknar de
+    // obesvarade, så att fönstret vet när busy-omsändningen kan behöva väckas. activity anropas efter
+    // varje skickad fråga och varje svar.
+    class PoleMateRequester : public kalkyl::applink::Requester {
+    public:
+        PoleMateRequester(kalkyl::applink::Link& link, std::function<void()> activity)
+            : link_(link), activity_(std::move(activity)) {}
+        void request(std::string op, kalkyl::applink::Json body, kalkyl::applink::Done done) override;
+        bool ready() const override;
+        int pending() const { return pending_; }
+
+    private:
+        kalkyl::applink::Link& link_;
+        std::function<void()> activity_;
+        int pending_ = 0;
+    };
+
+    // Skapar Link och Controller, läser kopplingen ur projektet och börjar ansluta till PoleMate.
+    void startPoleMate();
+
+    // Stänger förbindelsen och river Link och Controller. Anropas när stängningen är bekräftad.
+    void stopPoleMate();
+
+    // Det synken bygger på, läst ur projektet: Stolptabell före och efter, projektnamnet och
+    // Sammanslagningens spänningsnivå. Inget värde när tabellerna inte gick att läsa.
+    std::optional<kalkyl::polematesync::Inputs> poleMateInputs();
+
+    // Projektnamn i Dokumentation som det står, tomt när raden saknas.
+    std::string docProjectName() const;
+
+    // Stolpar, projektnamn eller spänningsnivå är ändrade och sparade: Controller startar en synk efter
+    // sin väntetid.
+    void notifyPoleMate();
+
+    // Startar om en-gångs-timern till den tidpunkt Controller eller Link väntar på (eller stoppar den).
+    void restartSyncTimer();
+
+    // Timern förföll: Link skickar om väntande frågor och Controller startar ett pass om det är dags.
+    void syncTimerTick(glaze::Timer* sender, glaze::TimerArgs& e);
+
+    // Ny vy från Controller: glyfens ikon och tooltip. Menyn byggs när den öppnas.
+    void poleMateViewChanged(const kalkyl::polematesync::View& view);
+
+    // Bygger menyn bakom glyfen ur den senaste vyn, före varje öppning (onDropDown).
+    void fillSyncMenu();
+
+    // Koppla till eller om till PoleMate-projektet, och Koppla från: båda frågar först.
+    void poleMateLinkAsked();
+    void poleMateUnlinkAsked();
+
+    // Synka nu och Visa i PoleMate i glyfens meny.
+    void poleMateSyncNow();
+    void poleMateShow();
+
+    // Controller vill spara kopplingen (Koppla och synkens bokföring) respektive ta bort den (Koppla från).
+    void poleMateStateSaved(const kalkyl::projectdb::PoleMateLink& link, kalkyl::projectdb::LinkWrite how);
+    void poleMateUnlinked();
+
+    // Snabbmenyn i Stolptabell efter: posten Hämta från PoleMate när höjder går att hämta och någon
+    // markerad rad (eller den högerklickade, row) ligger på linjen i PoleMate. Posten hämtar de raderna.
+    void addGroundMenuItem(glaze::Menu& menu, int row);
+
+    // Höjder hämtade ur PoleMates profil: skrivs som Koordinat Z mark (märkta som hämtade) i raderna i
+    // Stolptabell efter och sparas som en vanlig redigering. Automatiskt hämtade värden skrivs bara i rader
+    // som fortfarande är märkta och vars värde skiljer sig. Skrivskyddat gör ingenting.
+    void groundHeightsFetched(const std::vector<kalkyl::polematesync::GroundHeight>& heights, bool automatic);
+
     // SheetGrids värd för Indata (inputs = true) eller Resultat: kopians text, cellens färg,
     // ändringarna, snabbmenyn och statusraden.
     class LocalIceSheetHost : public kalkyl::sheetgrid::SheetHost {
@@ -875,6 +948,11 @@ private:
     std::unique_ptr<LocalIceSheetHost> localIceResultHost_;          // SheetGrids värd för Resultat
     std::unique_ptr<kalkyl::sheetgrid::SheetGrid> localIceInputSheet_;   // Excel-beteendet i lisIndataGrid
     std::unique_ptr<kalkyl::sheetgrid::SheetGrid> localIceResultSheet_;  // Excel-beteendet i lisResultatGrid
+    std::unique_ptr<kalkyl::applink::Link> poleMateLink_;            // förbindelsen till PoleMate
+    std::unique_ptr<PoleMateRequester> poleMateRequester_;           // Controllers väg till Link
+    std::unique_ptr<kalkyl::polematesync::Controller> poleMateCtrl_; // synkens logik, rivs före Link
+    kalkyl::polematesync::View poleMateView_;                        // senaste vyn, till glyfens meny
+    glaze::Timer syncTimer_;                                         // en-gångs-timern för Controller och Link
     glaze::threads::Worker saveWorker_;                            // bakgrundssparningen, rivs före allt ovan
     glaze::threads::Worker clashWorker_;                             // sist, så att den rivs först
 };

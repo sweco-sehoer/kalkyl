@@ -47,6 +47,9 @@ struct PoleRow {
     std::string av3;
     std::string zFas2;
     std::int64_t id = 0;
+    // Koordinat Z mark är hämtad från PoleMate (bara i Stolptabell efter). Inget fält: syns aldrig
+    // i urklippet, visningen eller jämförelsen med före. En ändring av Koordinat Z mark tar bort den.
+    bool zMarkPoleMate = false;
     bool operator==(const PoleRow&) const = default;
 };
 

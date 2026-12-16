@@ -419,10 +419,64 @@ void testRowIds()
     CHECK(trailing == saved);
 }
 
+// Flaggan zMarkPoleMate är inget fält: den syns aldrig i fälten, visningen eller urklippet, tar med
+// sig i operator==, nollas av en ändring av Koordinat Z mark men inte av andra ändringar, och
+// behålls av rowsToSave och trimTrailingEmptyRows.
+void testZMarkPoleMate()
+{
+    PoleRow flagged = poleOnly("A");
+    flagged.height = "47.512";
+    flagged.zMarkPoleMate = true;
+    PoleRow plain = flagged;
+    plain.zMarkPoleMate = false;
+
+    // Flaggan påverkar varken fält, visning, urklipp eller giltighet, men väl jämförelsen.
+    for (int c = 0; c < kFieldCount; ++c) {
+        CHECK(field(flagged, c) == field(plain, c));
+        CHECK(displayText(flagged, c) == displayText(plain, c));
+        CHECK(copyText(flagged, c) == copyText(plain, c));
+    }
+    CHECK(!firstInvalidColumn(flagged));
+    CHECK(!isEmptyRow(flagged));
+    CHECK(!(flagged == plain));
+
+    // En rad med bara flaggan är tom.
+    PoleRow flagOnly;
+    flagOnly.zMarkPoleMate = true;
+    CHECK(isEmptyRow(flagOnly));
+
+    // En ändring av Koordinat Z mark nollar flaggan, också när texten är densamma eller tom.
+    std::vector<PoleRow> rows = {flagged, flagged, flagged};
+    applyEdits(rows, {{0, kHeight, "48.1"}, {1, kHeight, ""}});
+    CHECK(rows[0].height == "48.1" && !rows[0].zMarkPoleMate);
+    CHECK(rows[1].height.empty() && !rows[1].zMarkPoleMate);
+    CHECK(rows[2].zMarkPoleMate);
+
+    // Andra ändringar lämnar flaggan.
+    applyEdits(rows, {{2, kNorth, "6512240.85"}, {2, kPole, "B"}, {2, kZFas2, "70.5"}});
+    CHECK(rows[2].zMarkPoleMate && rows[2].height == "47.512");
+
+    // Ändringar som ignoreras (kolumn utanför fälten) rör inte flaggan.
+    applyEdits(rows, {{2, kBreakAngle, "1"}, {2, kFieldCount, "1"}});
+    CHECK(rows[2].zMarkPoleMate);
+
+    // Nya rader bortom slutet har ingen flagga.
+    applyEdits(rows, {{4, kHeight, "1"}});
+    CHECK(rows.size() == 5 && !rows[3].zMarkPoleMate && !rows[4].zMarkPoleMate);
+
+    // rowsToSave och trimTrailingEmptyRows behåller flaggan.
+    std::vector<PoleRow> trailing = {flagged, PoleRow{}, flagged, PoleRow{}};
+    const std::vector<PoleRow> saved = rowsToSave(trailing);
+    CHECK(saved.size() == 3 && saved[0].zMarkPoleMate && !saved[1].zMarkPoleMate && saved[2].zMarkPoleMate);
+    trimTrailingEmptyRows(trailing);
+    CHECK(trailing == saved);
+}
+
 } // namespace
 
 int main()
 {
+    testZMarkPoleMate();
     testRowIds();
     testAcceptField();
     testDisplayAndNumber();

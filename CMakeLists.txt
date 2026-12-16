@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 # Projektets version (major.minor.patch) står bara här.
 # Den skrivs in i version.h vid konfigurering, se libs/version/CMakeLists.txt.
 project(Kalkyl
-        VERSION 0.10.0
+        VERSION 0.11.0
         DESCRIPTION "Luftledningsberäkningar"
         LANGUAGES C CXX)
 
@@ -25,7 +25,7 @@ add_link_options(-static)
 include(FetchContent)
 FetchContent_Declare(GlazeUI
     GIT_REPOSITORY https://github.com/holmbom/glazeui.git
-    GIT_TAG        v0.11.1
+    GIT_TAG        v0.16.1
     GIT_SHALLOW    TRUE
     SYSTEM)
 FetchContent_MakeAvailable(GlazeUI)
@@ -39,6 +39,19 @@ FetchContent_Declare(miniz
     GIT_SHALLOW    TRUE
     SOURCE_SUBDIR  kalkyl-bara-kallor)
 FetchContent_MakeAvailable(miniz)
+
+# nlohmann/json (header-only, MIT) läser och skriver AppLink-meddelandena till PoleMate. Fast tagg, aldrig develop.
+# Implicita konverteringar är av, så all läsning går genom uttryckliga get<T>().
+# Lokal utcheckning: -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=<sökväg>.
+FetchContent_Declare(nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG        v3.12.0
+    GIT_SHALLOW    TRUE
+    SYSTEM)
+set(JSON_Install OFF CACHE INTERNAL "")
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+set(JSON_ImplicitConversions OFF CACHE INTERNAL "")
+FetchContent_MakeAvailable(nlohmann_json)
 
 # Headless-testerna (ctest). Alla tester ligger i tests/, aldrig bland källkoden.
 option(KALKYL_TESTS "Bygg Kalkyls headless-tester (ctest)" OFF)

@@ -405,4 +405,38 @@ CREATE TABLE IF NOT EXISTS local_ice_calc (
 CREATE UNIQUE INDEX IF NOT EXISTS local_ice_calc_span ON local_ice_calc(row_a, row_b);
 )sql";
 
+// Steg 14 (user_version 13 -> 14): kopplingen till PoleMate (AppLink). polemate_link har högst en rad
+// (id = 1): PoleMate-projektets namn, nyckelprefixet för lager och ledning, koordinatsystemet, om kartan
+// redan zoomats, synkens revision och tiderna. polemate_object är bokföringen per objekt i PoleMate
+// (nyckel, roll, signatur, profilens och skuggningens läge). Roll är fri text, så att nya roller inte
+// kräver någon migrering. Båda tabellerna börjar tomma.
+inline constexpr std::string_view kStep14 = R"sql(
+CREATE TABLE IF NOT EXISTS polemate_link (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    project_name TEXT    NOT NULL,
+    key_prefix   TEXT    NOT NULL,
+    crs          INTEGER NOT NULL DEFAULT 3006,
+    zoomed       INTEGER NOT NULL DEFAULT 0 CHECK (zoomed IN (0, 1)),
+    revision     INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+    linked_utc   TEXT    NOT NULL,
+    synced_utc   TEXT
+);
+CREATE TABLE IF NOT EXISTS polemate_object (
+    key         TEXT PRIMARY KEY,
+    role        TEXT NOT NULL,
+    signature   TEXT NOT NULL DEFAULT '',
+    profile     TEXT NOT NULL DEFAULT 'none' CHECK (profile IN ('none', 'requested', 'ready')),
+    point_cloud TEXT NOT NULL DEFAULT 'none'
+        CHECK (point_cloud IN ('none', 'requested', 'ready', 'failed', 'license_missing', 'no_point_clouds')),
+    synced_utc  TEXT
+) WITHOUT ROWID;
+)sql";
+
+// Steg 15 (user_version 14 -> 15): Koordinat Z mark i Stolptabell efter kan vara hämtad från PoleMate.
+// z_mark_source är 'polemate' då och NULL annars (PoleRow::zMarkPoleMate). Kolumnen finns bara i
+// pole_after, och de befintliga raderna får NULL. ADD COLUMN har ingen CHECK.
+inline constexpr std::string_view kStep15 = R"sql(
+ALTER TABLE pole_after ADD COLUMN z_mark_source TEXT;
+)sql";
+
 } // namespace kalkyl::projectdb::dev

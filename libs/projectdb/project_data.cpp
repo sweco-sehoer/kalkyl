@@ -121,15 +121,17 @@ Result<void> requireWritable(const ProjectDb& p)
 }
 
 // Kör en skrivning i en transaktion mot arbetskopian. Skrivskyddat ger AccessDenied innan
-// något görs, och efter en lyckad transaktion räknas revisionen upp.
-Result<void> write(ProjectDb& p, const std::function<Result<void>(db::Database&)>& body)
+// något görs, och efter en lyckad transaktion räknas revisionen upp (utom när modifies är falskt:
+// den tysta skrivvägen för synkens bokföring, som inte gör projektet ändrat).
+Result<void> write(ProjectDb& p, const std::function<Result<void>(db::Database&)>& body, bool modifies = true)
 {
     if (auto writable = requireWritable(p); !writable)
         return writable;
     auto done = p.local().transaction([&]() { return body(p.local()); });
     if (!done)
         return done;
-    p.markModified();
+    if (modifies)
+        p.markModified();
     return {};
 }
 
@@ -1042,13 +1044,14 @@ std::string_view poleTableSql(Stage stage)
 }
 
 // Läser stolptabellen för skedet i tabellens ordning. NULL i en talkolumn blir tom text. Efter har
-// dessutom Av Fas2 och Fas3 (av2, av3), radens id (row_id) och Koordinat Z FAS2 (coord_z_fas2);
-// i före blir de tomma respektive 0.
+// dessutom Av Fas2 och Fas3 (av2, av3), radens id (row_id), Koordinat Z FAS2 (coord_z_fas2) och
+// om Koordinat Z mark är hämtad från PoleMate (z_mark_source = 'polemate'); i före blir de tomma,
+// 0 respektive falskt.
 Result<std::vector<poletable::PoleRow>> readPoles(db::Database& d, Stage stage)
 {
     const bool phases = stage == Stage::After;
     const std::string sql = std::string("SELECT pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl") +
-                            (phases ? ", av2, av3, row_id, coord_z_fas2" : "") + " FROM " +
+                            (phases ? ", av2, av3, row_id, coord_z_fas2, z_mark_source" : "") + " FROM " +
                             std::string(poleTableSql(stage)) +
                             " ORDER BY position";
     auto stmt = prepared(d, sql, {});
@@ -1077,6 +1080,7 @@ Result<std::vector<poletable::PoleRow>> readPoles(db::Database& d, Stage stage)
             row.av3 = s.text(9);
             row.id = s.integer(10);
             row.zFas2 = s.text(11);
+            row.zMarkPoleMate = s.text(12) == "polemate";
         }
         rows.push_back(std::move(row));
     }
@@ -2250,8 +2254,9 @@ Result<void> validatePoleRows(Stage stage, const std::vector<poletable::PoleRow>
 
 // Ersätter raderna i stolptabellen för skedet: tömmer tabellen och skriver poletable::rowsToSave(rows)
 // med positionerna 0, 1, 2 ... Tomma tal binds som NULL. Efter får också Av Fas2 och Fas3 (av2,
-// av3), radens id (row_id, som rows ska ha gett via assignRowIds) och Koordinat Z FAS2
-// (coord_z_fas2); före har inga sådana kolumner. Ingen validering och ingen synkning här.
+// av3), radens id (row_id, som rows ska ha gett via assignRowIds), Koordinat Z FAS2
+// (coord_z_fas2) och om Koordinat Z mark är hämtad från PoleMate (z_mark_source: 'polemate' eller
+// NULL); före har inga sådana kolumner. Ingen validering och ingen synkning här.
 Result<void> writePoleRows(db::Database& d, Stage stage, const std::vector<poletable::PoleRow>& rows)
 {
     const std::string table(poleTableSql(stage));
@@ -2260,7 +2265,7 @@ Result<void> writePoleRows(db::Database& d, Stage stage, const std::vector<polet
         return r;
     const std::string insert =
         "INSERT INTO " + table + "(position, pole, av, ah, span_m, coord_n, coord_e, coord_h, lkl" +
-        (phases ? std::string(", av2, av3, row_id, coord_z_fas2) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)")
+        (phases ? std::string(", av2, av3, row_id, coord_z_fas2, z_mark_source) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)")
                 : std::string(") VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"));
     const std::vector<poletable::PoleRow> toSave = poletable::rowsToSave(rows);
     std::int64_t position = 0;
@@ -2276,7 +2281,8 @@ Result<void> writePoleRows(db::Database& d, Stage stage, const std::vector<polet
                                number(poletable::kNorth), number(poletable::kEast),
                                number(poletable::kHeight), std::string_view(row.lkl),
                                number(poletable::kAv2), number(poletable::kAv3), row.id,
-                               number(poletable::kZFas2)})
+                               number(poletable::kZFas2),
+                               row.zMarkPoleMate ? Arg{std::string_view("polemate")} : Arg{nullptr}})
                         : run(d, insert,
                               {position, std::string_view(row.pole), number(poletable::kAv),
                                number(poletable::kAh), number(poletable::kSpan),
@@ -2693,7 +2699,8 @@ ON CONFLICT(stage) DO UPDATE SET
 // Gör Stolptabell efter till en kopia av före: raderna (Av i alla tre faserna, id = position + 1),
 // sträckorna och läget. Det som fanns i efter försvinner, linhöjderna och sammanslagningens indata per
 // stolpe med (clash_settings står kvar), och de automatiska
-// beräkningarna synkas i samma transaktion. Koordinat Z FAS2 blir tom, eftersom före saknar den.
+// beräkningarna synkas i samma transaktion. Koordinat Z FAS2 blir tom, eftersom före saknar den, och
+// Koordinat Z mark är aldrig hämtad från PoleMate (z_mark_source blir NULL).
 Result<void> copyBeforeToAfter(ProjectDb& p)
 {
     return write(p, [&](db::Database& d) -> Result<void> {
@@ -3625,6 +3632,157 @@ LocalIceEvaluation evaluateLocalIce(const LocalIceSources& s, const localicecalc
     }
     out.calculation.issues = std::move(all);
     return out;
+}
+
+namespace {
+
+// Sant när texten är ett av de tillåtna värdena.
+bool isOneOf(const std::string& text, std::initializer_list<std::string_view> allowed)
+{
+    return std::find(allowed.begin(), allowed.end(), std::string_view(text)) != allowed.end();
+}
+
+// Kontrollerar kopplingen före skrivningen: tomma namn, nycklar och roller, dubbla nycklar och lägen
+// utanför de tillåtna. Samma regler som CHECK-villkoren i steg 14, men med en svensk text.
+Result<void> checkPoleMateLink(const PoleMateLink& link)
+{
+    const auto invalid = [](const std::string& what) -> Result<void> {
+        return makeError(ErrorCode::Invalid, "Kopplingen till PoleMate är ogiltig: " + what + ".");
+    };
+    if (isBlank(link.projectName))
+        return invalid("projektets namn saknas");
+    if (isBlank(link.keyPrefix))
+        return invalid("nyckelprefixet saknas");
+    if (link.crs <= 0)
+        return invalid("koordinatsystemet är ogiltigt");
+    if (link.revision < 0)
+        return invalid("revisionen är negativ");
+    std::set<std::string> keys;
+    for (const PoleMateObject& o : link.objects) {
+        if (isBlank(o.key) || isBlank(o.role))
+            return invalid("ett objekt saknar nyckel eller roll");
+        if (!keys.insert(o.key).second)
+            return invalid("nyckeln " + o.key + " finns två gånger");
+        if (!isOneOf(o.profile, {"none", "requested", "ready"}))
+            return invalid("profilens läge " + o.profile + " är okänt");
+        if (!isOneOf(o.pointCloud,
+                     {"none", "requested", "ready", "failed", "license_missing", "no_point_clouds"}))
+            return invalid("skuggningens läge " + o.pointCloud + " är okänt");
+    }
+    return {};
+}
+
+} // namespace
+
+// Läser kopplingen (raden id = 1) och objekten i nyckelordning. Utan rad är projektet inte kopplat.
+Result<std::optional<PoleMateLink>> poleMateLink(ProjectDb& p)
+{
+    db::Database& d = p.local();
+    auto stmt = d.prepare(R"sql(
+SELECT project_name, key_prefix, crs, zoomed, revision, linked_utc, synced_utc FROM polemate_link WHERE id = 1
+)sql");
+    if (!stmt)
+        return stmt.error();
+    auto row = stmt.value().step();
+    if (!row)
+        return row.error();
+    if (!row.value())
+        return std::optional<PoleMateLink>{};
+    PoleMateLink link;
+    link.projectName = stmt.value().text(0);
+    link.keyPrefix = stmt.value().text(1);
+    link.crs = static_cast<int>(stmt.value().integer(2));
+    link.zoomed = stmt.value().integer(3) != 0;
+    link.revision = stmt.value().integer(4);
+    link.linkedUtc = stmt.value().text(5);
+    link.syncedUtc = stmt.value().text(6);
+
+    auto objects = d.prepare(R"sql(
+SELECT key, role, signature, profile, point_cloud, synced_utc FROM polemate_object ORDER BY key
+)sql");
+    if (!objects)
+        return objects.error();
+    for (;;) {
+        auto next = objects.value().step();
+        if (!next)
+            return next.error();
+        if (!next.value())
+            break;
+        PoleMateObject o;
+        o.key = objects.value().text(0);
+        o.role = objects.value().text(1);
+        o.signature = objects.value().text(2);
+        o.profile = objects.value().text(3);
+        o.pointCloud = objects.value().text(4);
+        o.syncedUtc = objects.value().text(5);
+        link.objects.push_back(std::move(o));
+    }
+    return std::optional<PoleMateLink>{std::move(link)};
+}
+
+// Ersätter raden och alla objekt i en transaktion. Quiet går förbi markModified(), så att en synk mot
+// PoleMate inte gör projektet ändrat; bokföringen följer med vid nästa Spara. Modified räknas som en ändring.
+Result<void> setPoleMateLink(ProjectDb& p, const PoleMateLink& link, LinkWrite how)
+{
+    if (auto writable = requireWritable(p); !writable)
+        return writable;
+    if (auto valid = checkPoleMateLink(link); !valid)
+        return valid;
+    const std::string now = platform::nowUtcIso();
+    const std::string linkedUtc = link.linkedUtc.empty() ? now : link.linkedUtc;
+    return write(
+        p,
+        [&](db::Database& d) -> Result<void> {
+            if (auto r = run(d, "DELETE FROM polemate_object", {}); !r)
+                return r;
+            if (auto r = run(d, "DELETE FROM polemate_link", {}); !r)
+                return r;
+            const Arg synced = link.syncedUtc.empty() ? Arg{nullptr} : Arg{std::string_view(link.syncedUtc)};
+            if (auto r = run(d, R"sql(
+INSERT INTO polemate_link(id, project_name, key_prefix, crs, zoomed, revision, linked_utc, synced_utc)
+VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+)sql",
+                             {std::string_view(link.projectName), std::string_view(link.keyPrefix),
+                              std::int64_t{link.crs}, std::int64_t{link.zoomed ? 1 : 0}, link.revision,
+                              std::string_view(linkedUtc), synced});
+                !r)
+                return r;
+            for (const PoleMateObject& o : link.objects) {
+                const Arg objectSynced = o.syncedUtc.empty() ? Arg{nullptr} : Arg{std::string_view(o.syncedUtc)};
+                if (auto r = run(d, R"sql(
+INSERT INTO polemate_object(key, role, signature, profile, point_cloud, synced_utc)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+)sql",
+                                 {std::string_view(o.key), std::string_view(o.role),
+                                  std::string_view(o.signature), std::string_view(o.profile),
+                                  std::string_view(o.pointCloud), objectSynced});
+                    !r)
+                    return r;
+            }
+            return {};
+        },
+        how == LinkWrite::Modified);
+}
+
+// Tar bort kopplingen och objekten och räknas som en ändring. Finns ingen koppling görs ingenting,
+// så att projektet inte blir ändrat i onödan.
+Result<void> clearPoleMateLink(ProjectDb& p)
+{
+    if (auto writable = requireWritable(p); !writable)
+        return writable;
+    auto existing = firstInt(p.local(), "SELECT count(*) FROM polemate_link", {});
+    if (!existing)
+        return existing.error();
+    auto objects = firstInt(p.local(), "SELECT count(*) FROM polemate_object", {});
+    if (!objects)
+        return objects.error();
+    if (existing.value().value_or(0) == 0 && objects.value().value_or(0) == 0)
+        return {};
+    return write(p, [&](db::Database& d) -> Result<void> {
+        if (auto r = run(d, "DELETE FROM polemate_object", {}); !r)
+            return r;
+        return run(d, "DELETE FROM polemate_link", {});
+    });
 }
 
 } // namespace kalkyl::projectdb

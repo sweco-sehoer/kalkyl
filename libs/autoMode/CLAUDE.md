@@ -10,7 +10,7 @@ Planen är `doc/plans/archive/2026-11-26_Automatiskt_lage.md`, avsnitt 5–7.
 | Fil | Innehåll |
 |---|---|
 | `CMakeLists.txt` | Biblioteket `kalkyl_automode` (testet `automode` ligger i `tests/`) |
-| `auto_mode.h` | `PoleRange`, `RangeRows`, `findRange`, `coordinateSpans`, `breakAngles`, `spanPoles`, `RangeSpan`, `rangeSpan`, `RangeStatus`, `rangeStatus`, `duplicatePoles`, `RowState`, `RowCompare`, `compareAfter`, `restoreFromBefore`, `NamedRange`, `CellIssue`, `TableMarks` och `tableMarks` |
+| `auto_mode.h` | `PoleRange`, `RangeRows`, `findRange`, `coordinateSpans`, `breakAngles`, `spanPoles`, `RangeSpan`, `rangeSpan`, `RangeStatus`, `rangeStatus`, `duplicatePoles`, `RowState`, `RowCompare`, `compareAfter`, `restoreFromBefore`, `fillEmptyHeights`, `NamedRange`, `CellIssue`, `TableMarks` och `tableMarks` |
 | `auto_mode.cpp` | Implementationen |
 
 ## Regler
@@ -30,4 +30,5 @@ Planen är `doc/plans/archive/2026-11-26_Automatiskt_lage.md`, avsnitt 5–7.
   Koordinat Z FAS2 jämförs med sin egen cell i före, som alltid är tom: ett ifyllt värde gör raden `Changed` med `changed[kZFas2]`. Talfälten jämförs som tal (44,10 = 44,1, tomt bara mot tomt) och textfälten exakt.
   En Stolpnr som finns flera gånger i före ger `Ambiguous`.
 - **Återställningen** (`restoreFromBefore`): ger ändringen som skriver tillbaka före-cellens text som den står (en tom cell blir tom) i en enda cell. Bara en Changed-rad och ett fält 1-10 som skiljer sig (`changed`) ger en ändring, och Av Fas2 och Fas3 får Av ur före. Koordinat Z FAS2 töms. Stolpnr är nyckeln och återställs aldrig, och New-, Empty-, Ambiguous- och Same-rader ger inget. `libs/poleGrid` använder den för snabbmenyns Kopiera från Stolptabell före.
+- **Tom Koordinat Z mark** (`fillEmptyHeights`): en rad i efter med tom Koordinat Z mark som paras med en enda rad i före (samma parning som `compareAfter`, alltså Same eller Changed) där Koordinat Z mark är ifylld får före-radens text och `zMarkPoleMate = false`. Rader utan träff, osäkra och tomma rader, rader med värde och rader där före också är tom är orörda. `PoleGrid::save()` (`libs/poleGrid`) kör den före sparningen av Stolptabell efter, så att en raderad Z mark blir före-värdet.
 - **Markeringarna** (`tableMarks`): en sträcka med fel ger inga markeringar, eftersom felet visas i panelen. Dubbletter markeras alltid.

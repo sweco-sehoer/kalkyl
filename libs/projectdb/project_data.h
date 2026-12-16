@@ -207,8 +207,8 @@ core::Result<void> detachLineCalc(ProjectDb& p, std::int64_t id);
 core::Result<void> removeLineCalc(ProjectDb& p, std::int64_t id);
 
 // Stolptabellen för skedet i tabellens ordning. En tom tabell ger en tom lista. Stolptabell efter
-// ger radernas id (PoleRow::id) och Koordinat Z FAS2 (PoleRow::zFas2), före ger alltid id 0 och
-// tom zFas2.
+// ger radernas id (PoleRow::id), Koordinat Z FAS2 (PoleRow::zFas2) och om Koordinat Z mark är hämtad
+// från PoleMate (PoleRow::zMarkPoleMate), före ger alltid id 0, tom zFas2 och falsk flagga.
 core::Result<std::vector<poletable::PoleRow>> poles(ProjectDb& p, Stage stage);
 // Ersätter hela stolptabellen för skedet i EN transaktion med poletable::rowsToSave(rows): tomma
 // rader mitt i sparas, tomma rader sist inte. Positionerna blir 0, 1, 2 ... Talen ska vara
@@ -216,7 +216,7 @@ core::Result<std::vector<poletable::PoleRow>> poles(ProjectDb& p, Stage stage);
 // (poletable::assignRowIds), och linhöjderna och sammanslagningens poster som inte längre hör till
 // raderna tas bort. De
 // automatiska beräkningarna följer med i samma transaktion. Koordinat Z FAS2 sparas bara i
-// efter. Fel: AccessDenied, Invalid ("Stolptabell före har ett ogiltigt tal på rad <n> i
+// efter, liksom flaggan zMarkPoleMate. Fel: AccessDenied, Invalid ("Stolptabell före har ett ogiltigt tal på rad <n> i
 // kolumnen <namn>." respektive "Stolptabell efter …"), Sql.
 core::Result<void> setPoles(ProjectDb& p, Stage stage, const std::vector<poletable::PoleRow>& rows);
 
@@ -341,5 +341,47 @@ struct LocalIceEvaluation {
     localicecalc::Calculation calculation;
 };
 LocalIceEvaluation evaluateLocalIce(const LocalIceSources& s, const localicecalc::StoredCalc& calc);
+
+// Kopplingen till PoleMate (steg 14). Ett objekt i PoleMate som Kalkyl har skapat: AppLink-nyckeln,
+// rollen ("poles", "line"; fri text), signaturen för det som senast skickades, profilens läge
+// ("none", "requested", "ready"), skuggningens läge ("none", "requested", "ready", "failed",
+// "license_missing", "no_point_clouds") och tiden för senaste synk (ISO 8601 UTC, tom = aldrig).
+struct PoleMateObject {
+    std::string key;
+    std::string role;
+    std::string signature;
+    std::string profile = "none";
+    std::string pointCloud = "none";
+    std::string syncedUtc;
+};
+
+// Kopplingen: PoleMate-projektets namn, nyckelprefixet (till exempel "kalkyl-3f9a12c4"), koordinatsystemet
+// (EPSG), om kartan redan zoomats, synkens revision, tiderna (ISO 8601 UTC, syncedUtc tom = aldrig)
+// och objekten i nyckelordning.
+struct PoleMateLink {
+    std::string projectName;
+    std::string keyPrefix;
+    int crs = 3006;
+    bool zoomed = false;
+    std::int64_t revision = 0;
+    std::string linkedUtc;
+    std::string syncedUtc;
+    std::vector<PoleMateObject> objects;
+};
+
+// Hur en skrivning av kopplingen påverkar projektets ändringsräknare. Modified (Koppla, Koppla från) är
+// användarens beslut och räknas som en ändring. Quiet (synkens bokföring) skrivs i arbetskopian utan
+// markModified() och följer med vid nästa Spara; en synk mot PoleMate gör inte projektet ändrat.
+enum class LinkWrite { Modified, Quiet };
+
+// Läser kopplingen, tomt svar när projektet inte är kopplat. Fel: Sql.
+core::Result<std::optional<PoleMateLink>> poleMateLink(ProjectDb& p);
+// Ersätter kopplingen och alla objekt i EN transaktion. Tomma tider ersätts: linkedUtc med nu, syncedUtc
+// i ett objekt blir NULL. Fel: AccessDenied (också vid Quiet), Invalid (tomt namn, prefix eller nyckel,
+// dubbel nyckel, okänt läge, negativ revision), Sql.
+core::Result<void> setPoleMateLink(ProjectDb& p, const PoleMateLink& link, LinkWrite how);
+// Tar bort kopplingen och alla objekt (räknas som en ändring). Ingen koppling är inget fel.
+// Fel: AccessDenied, Sql.
+core::Result<void> clearPoleMateLink(ProjectDb& p);
 
 } // namespace kalkyl::projectdb

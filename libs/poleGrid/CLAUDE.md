@@ -9,7 +9,7 @@ Det beror på `glaze`, `kalkyl_sheetgrid`, `kalkyl_poletable`, `kalkyl_automode`
 | Fil | Innehåll |
 |---|---|
 | `CMakeLists.txt` | Biblioteket `kalkyl_polegrid` (testet `polegrid` ligger i `tests/`) |
-| `pole_grid.h` | `PoleGridHost` (det fönstret svarar på, med `filterChanged`), `PoleLooks` och `CellLook`, de rena funktionerna `cellLook` och `computedSpanText` och klassen `PoleGrid` (med `setRowIds`) |
+| `pole_grid.h` | `PoleGridHost` (det fönstret svarar på, med `filterChanged`), `PoleLooks` och `CellLook` (med `fromPoleMate`), de rena funktionerna `cellLook` och `computedSpanText` och klassen `PoleGrid` (med `setRowIds`, `changeHeights` och `selectedRows`) |
 | `pole_grid.cpp` | Implementationen: `cellLook`, adaptern till `SheetGrid`, vyn och ombyggnaden, tabellens händelser, sparning, Infoga rad, Radera rader, inklistringen mot modellen och `GridProbe` |
 
 ## Regler
@@ -26,7 +26,7 @@ Det beror på `glaze`, `kalkyl_sheetgrid`, `kalkyl_poletable`, `kalkyl_automode`
 - **Färgerna** kommer ur `cellLook`, som är en ren funktion utan fönster (testas i `tests/polegrid_test.cpp`).
   - Radens ton är gul (`{220,160,40}`), rosa för en ändrad rad och grön för en ny rad, med alfa 64 på jämna och 52 på udda rader (modellens rad).
   - Den ändrade cellen har `{210,90,140,130}` och tooltipen "I Stolptabell före: …". Ett fel eller en osäker Stolpnr har `{220,60,60,80}` och vinner över jämförelsen.
-  - Tooltipens delar skiljs med radbrytning i ordningen fel, jämförelse, uträkning (Σ eller höjden över mark), not. En not på raden ger Stolpnren flaggan (`StockIcon::Flag`).
+  - Tooltipens delar skiljs med radbrytning i ordningen fel, jämförelse, uträkning (Σ, hämtad från PoleMate eller höjden över mark), not. En not på raden ger Stolpnren flaggan (`StockIcon::Flag`).
   - Radera-kolumnen har radens ton och ingen tooltip i `cellLook`; "Radera raden" sätts av `PoleGrid` på stolpar i ett skrivbart projekt.
   - En grå rad har bakgrunden `kHiddenRow` `{128,128,128,48}` och texten `kHiddenText` `{128,128,128,255}` i alla kolumner, också radera-kolumnen.
 - **Spannlängd ur koordinaterna:** en tom Spannlängd föreg. visar värdet ur `automode::coordinateSpans` med två decimaler, Σ-bilden (`StockIcon::Sum`) och en tooltip, som de uträknade värdena i Dokumentation.
@@ -40,6 +40,14 @@ Det beror på `glaze`, `kalkyl_sheetgrid`, `kalkyl_poletable`, `kalkyl_automode`
 - **Brytvinkel** (`poletable::kBreakAngle`, bara i efter): en uträknad kolumn utan fält, ur `automode::breakAngles` (`looks_.breakAngles`, som `PoleGrid` räknar i `fill` och `applyLooks`, och `cellText` visar med `computedSpanText`).
   Kolumnen är låst: `Editor::None` också i `setReadOnly`, `isInput` är falskt (ingen inklistring, Delete eller Ctrl+X), `committed` hoppar över den och Kopiera från Stolptabell före är släckt.
   Ctrl+C kopierar texten som den visas. Cellen får radens ton och jämförs inte med före. Har den ett värde ger `cellLook` Σ-bilden (`computed`) och tooltipen "Räknad ur koordinaterna: …", som Spannlängd ur koordinaterna.
+- **Koordinat Z mark hämtad från PoleMate** (`PoleRow::zMarkPoleMate`, bara i efter): `PoleGrid` räknar `looks_.zMarkPoleMate` per rad ur `rows_` i `applyLooks`, och `cellLook` ger då cellen Koordinat Z mark
+  `CellLook::fromPoleMate` och raden "Hämtad från PoleMate" i tooltipen (bland uträkningarna, efter jämförelsen). `applyLooks` sätter synkcirkeln (`glaze::drawnIcon("PoleMateOk", 16, glaze::IconStyle::Auto)`, registrerad i `src/polemate_icons.cpp`)
+  som cellbild, som Σ i de uträknade cellerna; en oregistrerad ikon ritas som `StockIcon::Image` och loggas en gång. Ändringsfärgen kommer som vanligt ur jämförelsen med före.
+  Ett skrivet värde (`committed`, och `applyEdits` i poleTable för Delete, Klipp ut, inklistring och Kopiera från Stolptabell före) nollar flaggan, så cirkeln försvinner.
+- **Tom Koordinat Z mark i efter** (`filledRows`, `refreshHeights`): `save()` kör `automode::fillEmptyHeights(looks_.before, rows_)` före sparningen (bara med jämförelse), så att en raderad Z mark blir värdet i före.
+  `dirty()` räknar med samma ifyllnad, så att `polesChanged` följer en ändring som sparningen gjorde. Ändras raderna skrivs Z mark-cellerna om och tabellen målas om.
+- **`changeHeights`** låter fönstret skriva Koordinat Z mark och flaggan i raderna (höjder hämtade från PoleMate): en öppen cell sparas först, ändringen sparas som en vanlig redigering och `polesChanged` körs. Skrivskyddat gör ingenting.
+  `selectedRows()` ger modellens rader i markeringen, för fönstrets egna menyposter.
 - **`setLooks`** målar om och sätter tooltips och flaggor, och bygger om vyn när den ändrade jämförelsen ger en annan. `setRows` och varje strukturell ändring (`fill`) sätter dem tillbaka,
   eftersom `DataGrid::setRows` nollar cellinställningarna.
 - **Radernas id** (`setRowIds(true)`, bara på Stolptabell efter): `save()` kör `poletable::assignRowIds(rows_)` först, så att nya rader får id före jämförelsen med det senast sparade och före `savePoles`,

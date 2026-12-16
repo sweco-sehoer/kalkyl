@@ -12,5 +12,6 @@
 # Editor och verktyg
 /.vscode/
 /.cache/
+/.claude/settings.local.json
 compile_commands.json
 *.user
