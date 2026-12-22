@@ -59,7 +59,7 @@ Strukturen är fast. Nya filer läggs där de hör hemma.
 - **Beräkningar mot Excel** har lägena Excel och Ny, och varje avsteg dokumenteras i ett PM. Se `.claude/rules/excel-avsteg.md`.
 - **Schemaändringar** kräver ett migreringssteg och ett test. Se `.claude/rules/migrering.md`.
 - **Kommentarer** som inte följer den globala regeln rättas när koden runt dem ändras. Ingen separat städning.
-- **Implementeringsagenternas byggkataloger** konfigureras med `-DFETCHCONTENT_SOURCE_DIR_GLAZEUI=C:/Users/sehoer/Source/Kalkyl/build/_deps/glazeui-src`, så att GlazeUI inte klonas igen.
+- **Implementeringsagenternas byggkataloger** konfigureras med `-DFETCHCONTENT_SOURCE_DIR_GLAZEUI:PATH=build/_deps/glazeui-src`, så att GlazeUI inte klonas igen.
 
 ## Fallgropar
 
