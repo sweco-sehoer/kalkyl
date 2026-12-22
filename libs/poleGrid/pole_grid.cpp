@@ -99,7 +99,7 @@ int firstModelRow(const poleview::PoleView& view, int v)
     return view.rows[static_cast<std::size_t>(std::clamp(v, 0, last))].first;
 }
 
-// Kolumnen under en punkt i tabellen. GlazeUI v0.11.1 har bara den skyddade Table::columnAt, och en
+// Kolumnen under en punkt i tabellen. GlazeUI v0.16.1 har bara den skyddade Table::columnAt, och en
 // pekare till medlem som bildas här, i en härledd klass, får anropas på vilken DataGrid som helst.
 // Klassen skapas aldrig. windowX är fönstrets fysiska px (ContextMenuArgs::x), som columnAt väntar
 // sig. -1 utanför kolumnerna.

@@ -1,15 +1,7 @@
 # libs/xlsx
 
-Läser celler, delade strängar, talformat och sammanslagningar ur .xlsx och .xlsm. Biblioteket heter
-`kalkyl_xlsx` (STATIC), namnrymden är `kalkyl::xlsx` och includes skrivs `"xlsx/xlsx.h"`. Det beror på `core`
-(PUBLIC) och `platform` och `kalkyl_miniz` (PRIVATE). **Makron läses aldrig**: `vbaProject.bin`, customXml,
-ritningar och skrivarinställningar öppnas inte.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | `kalkyl_miniz` (zip) och `kalkyl_xlsx` |
-| `xlsx.h`, `xlsx.cpp` | `readWorkbook` (ur minnet), `openWorkbook` (ur fil, delad läsning), `Sheet`, `Cell`, `Merge`, `columnLetters`, `parseCellRef`, `formatDecimals` och `numberText` |
-| `xml_reader.h`, `xml_reader.cpp` | `XmlReader`, en liten pull-läsare för XML, och `decodeOoxmlText` (`_xHHHH_` och radbrytningar) |
+Läser celler, delade strängar, talformat och sammanslagningar ur .xlsx och .xlsm. **Makron läses aldrig**:
+`vbaProject.bin`, customXml, ritningar och skrivarinställningar öppnas inte. Planen är `doc/plans/archive/2026-11-26_Import_stolptabell.md`.
 
 ## kalkyl_miniz
 

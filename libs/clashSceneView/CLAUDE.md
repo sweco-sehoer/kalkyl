@@ -5,12 +5,6 @@ Spannet i 3D, fliken 3D i detaljfönstret för ett spann i Sammanslagning. Scene
 Syftet är att användaren ska kunna kontrollera att beräkningen är rätt, så scenen räknar ingenting själv: linbågarna är `clashcalc::wireCurve`,
 kedjorna `chainPoints` och de minsta avstånden `Closest::pointA` och `pointB`, alla minus stolpe 1:s FAS2.
 
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | OBJECT-biblioteket `kalkyl_clashsceneview` (båda källfilerna, länkar `glaze` och `kalkyl_clashcalc`) och länkningen in i `glaze-render` och `GlazeBuilder` |
-| `clash_scene.h`, `clash_scene.cpp` | Den rena scenen: `SceneChoice`, `Scene` (linjer, markörer, etiketter, mark, minsta avstånd, bildtext, låda), `buildScene`, `loadCaseChoice`, `sceneCamera` och `sceneColor` |
-| `clash_scene_view.h`, `clash_scene_view.cpp` | `ClashSceneView : glaze::Canvas`: `setScene`, `scene`, `showCamera`, `showAll`, `setOrthographic`, `infoAt`, `highlightAt` och `toolTipAt`, och registreringen |
-
 ## Scenen
 
 - **Koordinater:** x är öster, y norr och z upp, i meter med stolpe 1:s FAS2 i origo. clashCalc räknar i N, E, Z, och `toScene` byter plats på de två första.
@@ -40,11 +34,4 @@ kedjorna `chainPoints` och de minsta avstånden `Closest::pointA` och `pointB`, 
   till spannets + 35 och ramar in lådan med `zoomToBox` och 24 px luft. `showCamera` glider (`easeTo`) och behåller projektionen.
 - **Pekning:** `hitTest(local, HitOptions)` med 4 px tolerans. Den närmaste linjen med en text längs strålen gäller. Stolpar, mark och pil har ingen text och träffas inte. `highlightAt` lägger linan vit (3 px) i lagret Pekad.
   Anroparen (dialogen) kopplar `onMouseMove` till `highlightAt` och skriver `infoAt` under vyn.
-- **Registreringen** är som för `LineHeightSheet`: OBJECT-bibliotek och `GLAZE_REGISTER_WIDGET("clashsceneview", ClashSceneView)` inne i namnrymden. Medlemsraden i `.glazeui`-regionen skriver hela namnrymden
-  (`kalkyl::clashsceneview::ClashSceneView scen;`). En Canvas-subklass fungerar i glaze-render: vyn ritas med bakgrund och axlar, men utan scen, eftersom scenen sätts i koden.
-
-## Tester
-
-- `tests/clash_scene_test.cpp` (ctest `clash_scene`): scenen utan fönster. Orienteringen, 946 och 253 linbågar, att varje linbåge är `wireCurve`, att de minsta avstånden ligger på de ritade linbågarna, vyerna, texterna, kedjorna, marken, pilen, kamerorna och färgerna, och tiden att bygga alla linbågar.
-- `tests/clashsceneview_test.cpp` (ctest `clashsceneview`): formerna per lager, och i ett dolt fönster bilderna `scen_alla.png`, `scen_pekad.png` och `scen_langs.png` i `KALKYL_PROV_DIR`, `infoAt` och `highlightAt` mitt på en linbåge och på ett minsta avstånd,
-  inramningen och tiden för vridning. Utan skärm svarar testet 77.
+- En Canvas-subklass fungerar i glaze-render: vyn ritas med bakgrund och axlar, men utan scen.

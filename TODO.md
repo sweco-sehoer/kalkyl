@@ -15,6 +15,9 @@
 
 ## Arbete
 
+- ⏸️ **PoleMate-synk steg 2, PoleDesign:** stolptyper, kedjor, synk, beräkning och resultat.
+  Väntar på nya manualer för PoleDesign och PoleMate; planen stäms av mot dem innan fas 1.
+  [Plan](doc/plans/2026-12-17_PoleDesign.md)
 - ⏸️ **Sammanslagning:** handtestad och granskad, felen rättade.
   Facit F1–F6 från Excel (planen 12.6) i `ref/facit/sammanslagning/` behövs innan läget Excel är klart.
   [Plan](doc/plans/2026-11-30_Sammanslagning.md)
@@ -26,11 +29,16 @@
 
 - 🐞 Första tysta installationen (`/S`, ren profil) gav exit-kod 2 fast allt installerades. Gick inte att återskapa;
   senare körningar gav 0. Utred före IT-utrullning.
+- 🐞 Testet `clashsceneview` faller på rad 186: 45 vita bildpunkter, kravet är 50. Bilden är rätt, så gränsen är för snäv.
+- 🐞 `lineheightsheet` och `clashgeometryview` kan nå tidsgränsen 30 s när alla tester körs parallellt på en belastad dator.
+  Ett i taget tar de 1–10 s och går igenom.
 
 ## Idéer
 
-- 💡 PoleMate-synk steg 2: skicka stolpgeometrier, kedjelängd och vikt och mallar så att profilen ritar dem,
-  linhöjderna automatiskt ur profilen och utskrift av profilblad. Väntar på stöd i AppLink.
+- 💡 PoleDesign: linhöjd per fas och per topplina till fliken Linhöjder, när PoleDesign ger dem.
+  Se doc/plans/2026-12-17_PoleDesign.md, 4.8.
+- 💡 PoleDesign: utelämna linan (`cable`) när PoleDesign gör den valfri, och senare skicka egna lindata.
+- 💡 Utskrift av profilblad ur PoleMate.
 - 💡 Sammanslagning, följare: Dubbel, utskrifterna, Microstation-filen, visning av ark 6 och 7 (isolatorutslag, linutsvängning),
   redigerbara konstanter, egen stakningslinje och svaret som rad i Dokumentation. Se doc/plans/2026-11-30_Sammanslagning.md.
 - 💡 Lokal islast steg 2: olika kedjor vid isspannets båda stolpar, eller den verkliga sträckan mellan spännstolparna.

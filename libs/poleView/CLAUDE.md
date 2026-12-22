@@ -2,17 +2,8 @@
 
 Vyn av Stolptabell efter som rena funktioner, utan databas och GUI: filtret Förändrade ±2, det ändrade området, de grå raderna för dolda stolpar,
 rullningsmålet för Visa förändrade och infotexten.
-Biblioteket heter `kalkyl_poleview`, namnrymden `kalkyl::poleview` och includes skrivs `"poleView/pole_view.h"`.
-Det beror på `poleTable` (PUBLIC) och `autoMode` och `tableText` (PRIVATE).
-`libs/poleGrid` (tabellen i fönstret) och huvudfönstret (rullistan och infotexten) använder samma funktioner, så tabellen och infotexten alltid stämmer.
 `libs/lineHeight` (fliken Linhöjder) delar märkningen (`filterMarks`) och området (`changedArea`) men har sin egen marginal, `lineheight::kBlockMargin`.
 Planerna är `doc/plans/archive/2026-11-27_Filter_stolptabell_efter.md`, avsnitt 5 och 6.1, och `doc/plans/archive/2026-11-27_Linhojder.md`, avsnitt 8.1 och H1.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_poleview` (testet `poleview` ligger i `tests/`) |
-| `pole_view.h` | `Filter`, `kMargin`, `ViewKind`, `ViewRow`, `PoleView`, `removedAnchors`, `removedCount`, `filterMarks`, `MarkedRange`, `markedRange`, `changedArea`, `identityView`, `buildView`, `resizeView`, `rowCount`, `modelRow`, `viewRowOf`, `visibleViewRow`, `isHiddenRow`, `rowLabel`, `hiddenText`, `hiddenToolTip`, `scrollTop`, `Summary`, `summarize` och `summaryText` |
-| `pole_view.cpp` | Implementationen |
 
 ## Regler
 

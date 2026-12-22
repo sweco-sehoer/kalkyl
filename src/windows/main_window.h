@@ -239,8 +239,7 @@ private:
     // Samma resultat som krysset.
     void exitClicked();
 
-    // Hjälp > Om Kalkyl: visar namn och version.
-    // Rutan är GlazeUI:s egen meddelanderuta.
+    // Hjälp > Om Kalkyl: öppnar AboutDialog.
     void aboutClicked();
 
     // Inställningar > Lindata…: öppnar linregistret som en modal dialog.

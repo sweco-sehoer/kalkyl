@@ -1,21 +1,14 @@
 # libs/poleMateSync
 
-Det Kalkyl-specifika i synken mot PoleMate (kartprogrammet). Biblioteket heter `kalkyl_polematesync` och namnrymden `kalkyl::polematesync`.
+Det Kalkyl-specifika i synken mot PoleMate (kartprogrammet).
 Planen står i `doc/plans/archive/2026-12-16_PoleMate_synk.md` (2.3, 2.4, 4, 5, 10 och avvikelserna i 11) och protokollet i `doc/APPLINK_MANUAL.md`.
-Det beror på `kalkyl_applink` (kuvertet, `Requester`, `syncLayer`), `kalkyl_poletable`, `kalkyl_poleview`, `kalkyl_automode`, `kalkyl_platform` (klockan), `kalkyl_tabletext` (trimningen och talen) och `kalkyl_projectdb` (bara typerna för kopplingen), och **aldrig på `glaze`**.
-Allt är rena funktioner eller logik över en `applink::Requester` med injicerad klocka. Biblioteket har ingen egen timer och inga trådar, och allt körs i en och samma tråd.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Målet `kalkyl_polematesync` (statiskt) |
-| `selection.h/.cpp` | `selectPoles(before, after)`: samma stolpar som filtret Förändrade ±2 (`poleview::filterMarks` och `changedArea`) med `Pole` (radens id, radnummer från 1, `PoleStatus` ur `automode::compareAfter`, E, N, brytvinkeln i gon och raden). Tomma rader, rader utan id och rader utan giltiga N och E (ändliga, inom ±1e8) hoppas över |
-| `bodies.h/.cpp` | Kropparna: `helloParams`, `poleKey` och `lineKey`, `layerName`, `layerStyle`, `layerBody`, `routeBody`, `profileBody`, `pointCloudBody`, `cameraBody` och `showBody`, och hjälparna `parseBbox`, `voltageLevel`, `findVoltageId` och `truncateUtf8`. `Naming` är nyckelprefixet, projektnamnet och `crs` |
-| `signature.h/.cpp` | `fnv1a64Hex`, `layerSignature` (kroppen utan `revision` och `style`) och `routeSignature` (utan `revision` och `updateProfile`) |
-| `status.h/.cpp` | `Status`, `Phase`, `View` (med `canFetchGround`) och `makeView(ViewInput)`: texten (menyns statusrad och glyfens tooltip) och vad menyn tillåter. `quotedName` ger ”namn” åt texterna och fönstret. `sameProject` jämför projektnamn byte för byte efter trimning |
-| `plan.h/.cpp` | `planSync(state, desired, facts)`: ordnade `Step` (Route, Profile, PointCloud, Layer, Camera) ur bokföringen, signaturerna och det PoleMate visar |
-| `controller.h/.cpp` | `Controller`: tillstånd, debounce, passet och felen. `Inputs` och `Environment` (klocka, tid, nyckelprefix och logg att byta i tester). Hämtningen av Koordinat Z mark: `GroundHeight`, `groundText`, `pairGroundHeights`, `groundRowIds`, `fetchGround` och `onGroundHeights` |
+Allt är rena funktioner eller logik över en `applink::Requester` med injicerad klocka. Biblioteket har ingen egen timer och inga trådar, körs i en enda tråd och beror **aldrig på `glaze`**.
+Ur `projectdb` används bara typerna för kopplingen.
 
 ## Regler
+
+- **Urvalet** är samma stolpar som filtret Förändrade ±2 visar. Tomma rader, rader utan id och rader utan giltiga N och E (ändliga, inom ±1e8) hoppas över.
+- **Signaturerna** tar inte med `revision`, och lagrets inte heller `style`.
 
 - **Koordinater.** SWEREF 99 TM (3006), x = E och y = N. Kopplingen sker bara på PoleMate-projektets namn (trimmat, byte för byte).
 - **Kalkyl skapar och uppdaterar, aldrig raderar.** Koppla från lämnar lagret och ledningen kvar. Ett tomt urval synkas som ett tomt lager, och med färre än två punkter lämnas ledningen orörd.

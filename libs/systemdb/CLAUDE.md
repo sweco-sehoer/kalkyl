@@ -1,18 +1,11 @@
 # libs/systemdb
 
-Systemdatabasen `system.db`: lokal per användare, alltid synkron på UI-tråden. Biblioteket heter
-`kalkyl_systemdb`, namnrymden `kalkyl::systemdb` och includes skrivs `"systemdb/system_db.h"`.
-Den sparar utseendeläget (`theme_mode`), senaste mapp (`last_folder`), importmappen (`last_import_folder`), de inlärda rubrikerna (`pole_import_learned`), filtret i Stolptabell efter (`pole_after_filter`), de 10 senaste projekten och linregistret.
+Systemdatabasen `system.db`: lokal per användare, alltid synkron på UI-tråden.
+Nya inställningar blir en nyckel i tabellen `setting` och behöver inget migreringssteg.
 Plats, schema och felhantering står i den arkiverade planen `doc/plans/archive/2026-11-20_Grunder.md` (2.2, 2.10 och 5.4).
 Linregistret står i den arkiverade planen `doc/plans/archive/2026-11-23_Lindata.md`.
 Typen `Conductor` och valideringen ligger i `libs/conductor` (`kalkyl::conductor`), inte här.
 
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket (länkar `kalkyl_db`, `kalkyl_platform` och `kalkyl_conductor`). Testet `systemdb` ligger i `tests/` |
-| `system_db.h` | `SystemDb`, `ThemeMode`, `AfterFilter`, `RecentProject`, `LearnedHeader`, `kMaxRecent`, `kApplicationId`, `kAutosaveChoices`, `kDefaultAutosaveMinutes` och `defaultPath()` |
-| `system_db.cpp` | Öppning, migrering, schemakontroll, undanflyttning av skadad fil, inställningar, senaste-listan och linregistret |
-| `conductor_seed_v1.h` | Startdatan: SWECO:s 129 linor som SQL (`kConductorSeedV1`), en del av schemats steg 1 |
 ## Regler
 
 - **Plats:** `defaultPath()` ger `system.db` i `platform::kalkylDataDir()`. `KALKYL_DATA_DIR` ersätter mappen.

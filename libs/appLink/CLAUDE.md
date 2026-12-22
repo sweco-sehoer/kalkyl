@@ -1,20 +1,7 @@
 # libs/appLink
 
-AppLink-klienten mot PoleMate (kartprogrammet). Biblioteket heter `kalkyl_applink` och namnrymden `kalkyl::applink`.
-Protokollet står i `doc/APPLINK_MANUAL.md`, och kanalen är GlazeUIs `glaze_ipc`.
-Biblioteket är allmänt och känner inte till Kalkyls data. Det beror bara på `glaze_ipc` (som drar in `glaze_threads`) och nlohmann/json, och länkar **aldrig `glaze`**.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Målet `kalkyl_applink` (statiskt), länkar `nlohmann_json::nlohmann_json` och `glaze_ipc` PUBLIC |
-| `json.h/.cpp` | `Json`, `parseJson` (utan undantag), `dumpJson` (ogiltig UTF-8 ersätts) och läshjälparna `str`, `num`, `integer`, `boolean`, `objectField`, `arrayField` |
-| `envelope.h/.cpp` | `requestText`, `parseIncoming` (`Response`, `Event` eller `Invalid`), `ErrorInfo`, `localError` |
-| `hello.h/.cpp` | `HelloParams`, `helloBody`, `parseHello` (`HelloInfo`, `Limits` med manualens förval), `parseProject` (`ProjectInfo`) |
-| `errors.h/.cpp` | `classify(code)` ger `Retry`, `WaitForProject`, `Missing`, `Feature` eller `Fatal` |
-| `requester.h` | `Requester` (abstrakt: `request`, `ready`) och `Done` |
-| `requests.h/.cpp` | `RequestTable`: id, ihopparning, taket 256, busy med omsändning, uppgivande och `failAll`. Ren, med injicerad klocka |
-| `layer_sync.h/.cpp` | `splitFeatures` (ren) och `syncLayer` över en `Requester`: `layer.sync` eller begin, part, commit och abort |
-| `link.h/.cpp` | `Link`: `Requester` över `glaze::ipc::Client` med hello, ny anslutning och händelser |
+AppLink-klienten mot PoleMate (kartprogrammet). Protokollet står i `doc/APPLINK_MANUAL.md`, och kanalen är GlazeUI:s `glaze_ipc`.
+Biblioteket är allmänt, känner inte till Kalkyls data och länkar **aldrig `glaze`**.
 
 ## Regler
 

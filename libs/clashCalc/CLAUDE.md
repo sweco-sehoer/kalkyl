@@ -1,24 +1,13 @@
 # libs/clashCalc
 
 Sammanslagningen enligt `ref/Sammanslagning.xlsm` som rena funktioner utan databas och GUI: avstånden fas–fas och fas–topp
-för ett spann, listan med stolpar, stolparnas status, spannen, signaturen och SvK-geometrierna. Biblioteket heter
-`kalkyl_clashcalc`, namnrymden `kalkyl::clashcalc` och includes skrivs `"clashCalc/clash_calc.h"`.
-Det beror på `lineCalc`, `lineHeight` och `poleTable` (PUBLIC, eftersom headrarna använder deras typer) och på `poleView`,
-`autoMode` och `tableText` (PRIVATE). Planen är `doc/plans/2026-11-30_Sammanslagning.md` och rapporten
-`doc/research/2026-11-30_Sammanslagning_berakning.md` (felen E1–E31).
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_clashcalc` (testerna `clashcalc`, `clashcalc_sample`, `clashcalc_facit` och `clash_input` ligger i `tests/`) |
-| `clash_calc.h` | Typerna (`SpanInput`, `PoleInput`, `LineLoads`, `Settings`, `SpanResult`, `Closest` med lastfallens nummer `loadCaseA` och `loadCaseB` och delledarna `subA` och `subB`, `PairRow`, `Issue`) och `calculateSpan`, kraven, `caseName` och `wireName` |
-| `clash_calc.cpp` | Beräkningen: `ClashRules`, bäringen (`bisectorBearings`), isolatorutslaget, linornas ändpunkter, punkter och bågar, lovart och lä, Case 1 och 2, avståndsparen och domen |
-| `clash_parts.h` | Delarna som testerna och 3D-vyn når: `bisectorBearings`, `chainSwing`, `conductorSwingGon`, `wirePoints`, `wireArc`, `arcDistance` och `segmentDistance`, och frågorna och punkterna för redovisningen och 3D: `subCount`, `wireExists`, `caseHasWind`, `chainPoints` (kedjans infästning, ände och delledarnas fästen), `wireCurve` (linbågen i N, E, Z: arkets 20 punkter i läget Excel, `samples` punkter i läget Ny) och `spanFraction` (strecket på spannlinjen) |
-| `clash_distance.cpp` | `arcDistance` (gren och gräns på två parabelbågar) och `segmentDistance` (sträcka mot sträcka i 3D) |
-| `clash_input.h`, `clash_input.cpp` | Per stolpe-indatat som det sparas (`StoredPole`, `StoredSettings`, `Field`, `acceptValue`), de egna linhöjderna per spann (`StoredSpan`, `isEmptySpan`, `keptSpans`), de länkade värdena (`ValueSource`, `ShownValue`, `poleValues`, `spanValues`), `isEmptyPole`, stolpens status (`poleStatus` enligt planen 9.4.1, `statusText` med texterna i 9.8.1), `keptPoles`, listan (`poleList` via `poleview::filterMarks` och `changedArea`), spannen (`DocLines`, `SpanInfo` med `LineInfo` och `PoleInfo`: linornas namn, σ₀ och linhöjd, stolptyp och Koordinat Z mark som fönstret visar men beräkningen inte läser och signaturen inte tar med, `PlannedSpan` med `reasons`, `notes`, `shortNotes` och `info`, `planSpans` med orsakerna i 9.8.2 och 9.8.3 och anmärkningarna i 9.8.4) och signaturen (`signatureOf`, `std::to_chars`) |
-| `clash_sheet.h`, `clash_sheet.cpp` | Stolptabellens modell i fliken Sammanslagning (en spalt per stolpe): raderna (`SheetItem`, `SheetKind`, `SheetRowDef`, `poleSheetRows`, `sheetRowOf`), cellen (`SheetPoleInfo`, `SheetCellView`, `sheetCell` med text, lås vid Spänn, länk, dämpad och tooltip), kontrollen av inmatad text (`acceptSheetText`), skrivningen i posten (`applySheetValue`, `ownValue` som länkar igen vid tom text eller samma tal) och kopians text (`sheetCopyText`) |
-| `svk_geometry.h`, `svk_geometry.cpp` | SvK:s 24 stolptyper (`svkGeometries`) ur VBA:n rad 2611–2888, i rullistans ordning |
+för ett spann, listan med stolpar, stolparnas status, spannen, signaturen och SvK-geometrierna.
+Planen är `doc/plans/2026-11-30_Sammanslagning.md` och rapporten `doc/research/2026-11-30_Sammanslagning_berakning.md` (felen E1–E31).
 
 ## Regler
+
+- **Signaturen** (`signatureOf`) tar med allt i `SpanInput`. `SpanInfo` (linornas namn, stolptyp, Koordinat Z mark) är bara till för visningen, så beräkningen läser den inte och signaturen tar inte med den.
+- **SvK-geometrierna** är VBA:n rad 2611–2888, i rullistans ordning.
 
 - **Spänn** ger 0 i Ah, Av, kedja, tillsatsvikt och brytvinkel i `PoleInput`, men en känd brytvinkel används i bäringen.
 - **Länkade värden** (PM:et A13): `poleValues` och `spanValues` säger vilket värde som gäller och varifrån det kommer (`ValueSource`). `planSpans` använder dem, och fönstret visar dem.

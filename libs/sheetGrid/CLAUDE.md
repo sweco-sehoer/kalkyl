@@ -1,15 +1,7 @@
 # libs/sheetGrid
 
 Excel-beteendet i en GlazeUI DataGrid: rektangulär markering med Shift och Shift+klick, Ctrl+C, X, V, A, Delete och snabbmenyn.
-Biblioteket heter `kalkyl_sheetgrid`, namnrymden `kalkyl::sheetgrid` och includes skrivs `"sheetGrid/sheet_grid.h"`.
-Det beror på `glaze` (PUBLIC) och `kalkyl_tabletext` (PRIVATE).
-Används av Linberäkning och `libs/poleGrid` (Stolptabell före och efter).
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_sheetgrid` (testet `sheetgrid` ligger i `tests/`) |
-| `sheet_grid.h` | `SheetShape` (tabellens form, med `growRows`, `headerTakesRow` och `hiddenRow`), `SheetHost` (det fönstret svarar på, med `pasteBlock`), `SheetGrid` (markering, urklipp, snabbmeny, `rowsChanged`) och de rena funktionerna `planSheetPaste`, `rectOf`, `clampPos` och `isBlock`, och inklistringens texter och ruta `pasteStatus`, `nothingToPasteText` och `showPasteRejected` |
-| `sheet_grid.cpp` | Implementationen: de rena funktionerna och `SheetGrid` med tangenter, mus, snabbmeny, kopiering, inklistring och målning |
+Används av Linberäkning, Sammanslagning, Lokal islast och `libs/poleGrid` (Stolptabell före och efter).
 
 ## Regler
 

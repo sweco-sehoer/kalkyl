@@ -2,16 +2,7 @@
 
 Fliken Linhöjder som rena funktioner, utan databas och GUI: spannen på radernas id, blocken, medelvärdena (exakt i decimaltext),
 det som ska stå kvar när Stolptabell efter ändras, bladets celler, färger och texter.
-Biblioteket heter `kalkyl_lineheight`, namnrymden `kalkyl::lineheight` och includes skrivs `"lineHeight/line_height.h"`.
-Det beror på `poleTable` (PUBLIC) och `poleView` och `tableText` (PRIVATE).
-`libs/projectdb` (lagringen och städningen), `libs/lineHeightSheet` (widgeten) och huvudfönstret använder det.
 Planen är `doc/plans/archive/2026-11-27_Linhojder.md`, avsnitt 6, 8.2, 9 och 12, med ändringarna efter handtestet (H1–H6) i avsnitt 1.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_lineheight` (testet `lineheight` ligger i `tests/`) |
-| `line_height.h` | `Part`, `kBlockMargin`, `SpanKey`, `spanKey`, `isValidKey`, `SpanHeights`, `heightOf`, `StoredHeights`, `afterSpans`, `keptHeights`, `acceptHeight`, `acceptAv`, `halfSum`, `roundedText`, `kMeanDecimals`, `SpanRef`, `PoleBlock`, `spanMean`, `lineCalcHeight`, `outerAvField`, `buildBlocks`, bladets mått (`kSheetColumns`, `kBlockRows`, `kBlockStride`, `kColumnChars`), `CellStyle`, `InputRef`, `SheetCell`, `Sheet`, `buildSheet`, `cellAt`, `Move`, `moveInput`, `findInput`, `Rgb`, `Align`, `Frame`, `Mark`, `CellLook`, `cellLook`, `blockFill` och `areaText` |
-| `line_height.cpp` | Implementationen |
 
 ## Regler
 

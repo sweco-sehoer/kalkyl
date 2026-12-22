@@ -1,17 +1,7 @@
 # libs/localIceCalc
 
-Lokal islast som rena funktioner utan databas och GUI: arket Lokal islast i `ref/Linberäkning.xlsm`, skillnadskraften på hängkedjan intill ett spann med is när de andra spannen är isfria. Biblioteket heter `kalkyl_localicecalc`, namnrymden `kalkyl::localicecalc` och includes skrivs `"localIceCalc/local_ice_calc.h"`.
-Det beror på `lineCalc` (`kalkyl_linecalc`, PUBLIC, eftersom headern använder `LineInput`, `LineResult` och `CalcMode`) och `tableText` (`kalkyl_tabletext`, PRIVATE, för talen i texterna). Planen är `doc/plans/archive/2026-12-15_Lokal_islast.md`.
-Biblioteket används av `projectdb` (`evaluateLocalIce`, källorna och lagringen) och av fönstret (fliken Lokal islast).
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_localicecalc` (testet `localicecalc` och facit ligger i `tests/`) |
-| `local_ice_calc.h` | API:t: indatafälten (`Field`, `InputText`), slagen (`Kind`), `StoredCalc`, `LineBasis`, källorna (`Linked`, `Source`, `Effective`), `ChainChoice`, `LocalIceInput`, `Row`, `Result`, `Calculation`, upplysningarna (`Issue`) och funktionerna |
-| `local_ice_calc.cpp` | Rubrikerna, `acceptField`, `basisOf`, `parseInput` (valideringen i planen 7.7), `spanLengths`, de visade texterna och `infoRows` |
-| `local_ice_source.cpp` | Källorna: kedjan ur Sammanslagningen (`chainFromPoles`), `effectiveInput`, `hasByggPmIce`, valen i kolumnen Källa (`sourceChoices`, `sourceIndex`, `chooseSource`, `setOwn`, `sourceText`) och `copyOf` |
-| `local_ice_detail.h` | `detail`: `vbaInteger`, `slackChange`, `stateTensionN` och `fixedEndTensionN`, som testerna använder |
-| `local_ice_solve.cpp` | Beräkningen i lägena Excel och Ny (`calculateLocalIce`) och funktionerna i `detail` |
+Lokal islast som rena funktioner utan databas och GUI: arket Lokal islast i `ref/Linberäkning.xlsm`, skillnadskraften på hängkedjan intill ett spann med is när de andra spannen är isfria.
+Planen är `doc/plans/archive/2026-12-15_Lokal_islast.md`.
 
 ## Regler
 

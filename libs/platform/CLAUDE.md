@@ -1,16 +1,7 @@
 # libs/platform
 
-Win32-nära hjälpmedel. Biblioteket heter `kalkyl_platform` (STATIC) och länkar `shell32`, `ole32`,
-`advapi32` och `uuid`. Alla Win32-anrop sker med W-varianterna, och sökvägar är UTF-8 utåt.
+Win32-nära hjälpmedel. Alla Win32-anrop sker med W-varianterna, och sökvägar är UTF-8 utåt.
 
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket (testerna `platform` och `association` ligger i `tests/`) |
-| `text.h`, `text.cpp` | UTF-8 och UTF-16 (`toWide`, `toUtf8`) samt sökvägar via `std::u8string` |
-| `system.h`, `system.cpp` | Kommandoradsargument, exe-sökväg, datamapp (`KALKYL_DATA_DIR`), användare, dator och tid |
-| `files.h`, `files.cpp` | Sökvägssträngar utan I/O, `probe` med tidsgräns, kopiering med förlopp, atomära namnbyten, `readFileShared` |
-| `lock_file.h`, `lock_file.cpp` | `LockFile`: låsfilen som visar att ett projekt är öppet |
-| `association.h`, `association.cpp` | Filassociation under `HKCU\Software\Classes` |
 - Strängfunktionerna (`absolutePath`, `pathKey`, `parentDir`, `fileName`, `fileStem`) gör ingen I/O och är
   säkra på UI-tråden även för nätverkssökvägar.
 - `probe` och `probeMany` frågar i frikopplade trådar och väntar högst tidsgränsen, så att en server som

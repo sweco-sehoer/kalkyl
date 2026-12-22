@@ -1,19 +1,9 @@
 # libs/lineCalc
 
 Linberäkningen enligt arket Linberäkning i `ref/Linberäkning.xlsm`, lastfallsmallarna (knapparna i arket), motorn som delas med
-sammanslagningen och sammanslagningens lastfall (`ref/Sammanslagning.xlsm`), som rena funktioner utan databas och GUI. Biblioteket heter `kalkyl_linecalc`, namnrymden `kalkyl::linecalc` och includes skrivs `"lineCalc/line_calc.h"`.
-Det beror på `conductor` (`kalkyl_conductor`, PUBLIC, eftersom `LineInput` innehåller en `Conductor`) och `tableText`
-(`kalkyl_tabletext`, PRIVATE, för talen i upplysningstexterna). Planerna är `doc/plans/archive/2026-11-25_Linberakning.md` och, för motorn och sammanslagningens lastfall, `doc/plans/2026-11-30_Sammanslagning.md`.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_linecalc` (testerna `linecalc`, `load_cases`, `linecalc_facit`, `linecalc_excel` och `clash_cases` och facit ligger i `tests/`) |
-| `line_calc.h` | Indata (`LineInput`, `LoadCase`, `LineConstants`), resultat (`LineResult`, `LoadCaseResult`), upplysningar (`LineIssue`), `CalcMode` och funktionerna `calculateLine`, `solveStateCubic`, `vbaAcos`, `stageOf`, `caseTempC` och `caseCharPressureNPerM2` |
-| `line_calc.cpp` | Valideringen, Linberäkningens laster (`computeLoads`), `calculateLine` (laster följda av `calculateStaged`), tredjegradsekvationen och de delade hjälpfunktionerna i `detail` |
-| `staged_calc.h`, `staged_calc.cpp` | Motorn `calculateStaged` (`StagedInput`, `StageLoad`, `StagedResult`): Ei-stadiet med Eiv, transponeringen och Ep-stadiet för en lina i listor av färdiga laster. Gemensam för Linberäkningen och sammanslagningen |
-| `clash_cases.h`, `clash_cases.cpp` | Sammanslagningens 23 lastfall (`clashCases`) och `calculateClashLine`: lasterna enligt `lastfallsamman_160421`, vindtrycket, stakningsfallet och motorn, i lägena Excel och Ny |
-| `calc_detail.h` | Intern header: `ModeRules` med `rulesFor` (enda stället för Excels grenar) och upplysningshjälpen. Används bara inom katalogen |
-| `load_cases.h`, `load_cases.cpp` | Lastfallsmallarna `newLineInput`, `resetToStandard`, `loadCrossingLower` och `loadCrossingUpper` (med D11), och arkets följdändringar `applyInputChange` |
+sammanslagningen och sammanslagningens lastfall (`ref/Sammanslagning.xlsm`, makrot `lastfallsamman_160421`), som rena funktioner utan databas och GUI.
+Planerna är `doc/plans/archive/2026-11-25_Linberakning.md` och, för motorn och sammanslagningens lastfall, `doc/plans/2026-11-30_Sammanslagning.md`.
+`calc_detail.h` är intern och används bara inom katalogen.
 
 ## Regler
 

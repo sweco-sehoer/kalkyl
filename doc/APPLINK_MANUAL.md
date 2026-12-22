@@ -22,6 +22,7 @@ Manualen räcker för att bygga en fungerande klient. Allt klienten behöver av 
 14. Händelserna
 15. Taken
 16. Så bygger du en klient, och det som är reserverat
+17. Modulerna
 
 ---
 
@@ -34,6 +35,8 @@ AppLink är en lokal kanal mellan PoleMate och andra program. Genom den kan en k
 - skapa och läsa sträckans profil med sidolinjer,
 - be om sträckans punktmoln (skuggningen ur projektets punktmolnslager),
 - ställa kameran: mitt, skala, vridning och tilt, eller passa in det klienten just ändrat,
+- hämta markhöjden för positioner i kartans höjdmodeller (`terrain.heights`),
+- lista modulerna som erbjuder verktyg för klienter, anropa deras verktyg och ta emot deras händelser (avsnitt 17),
 - få händelser när användaren ändrar eller tar bort något av det klienten skapat.
 
 Det här krävs:
@@ -42,8 +45,10 @@ Det här krävs:
 |------|--------|
 | Licenskoden **LNK** i PoleMate | Hela AppLink. Utan koden finns ingen kanal att ansluta till. |
 | Licenskoden **LAS** i PoleMate | Bara `object.pointCloud` (punktmolnet). Utan den svarar servern `license_missing`. |
+| Modulens licenskod | Bara anrop till just den modulen (avsnitt 17). Utan den svarar servern `license_missing`. |
 | Ett projekt **öppet för redigering** | Allt som skriver. Är projektet öppnat med Bara titta svarar servern `view_only`. |
-| PoleMate 3.14.1 eller senare | `hello` svarar med serverns version. |
+| PoleMate 3.14.1 eller senare | AppLink finns från 3.14.1. `hello` svarar med serverns version. |
+| PoleMate 3.14.2 eller senare | Markhöjden (`terrain.heights`), `sections` i `object.get` och modulerna (`module.list`, `module.describe`, modulanrop och modulhändelser). Kontrollera förmågorna `terrain`, `modules.mcp` och `modules.events` i `hello`. |
 
 PoleMate startar kanalen vid programstart när koden LNK finns. Utan giltig licens (läsläget) startar den inte. Licensen avgörs vid start och ändras inte under körningen. Har användaren fått koden LNK medan PoleMate körde måste PoleMate startas om innan kanalen finns.
 
@@ -70,6 +75,8 @@ Inget annat behövs. Klienten skriver sin egen förbindelse efter avsnitt 3 till
 - **Användaren kan ta bort och döpa om, men inte ändra innehållet.** Med LNK licensierad kan användaren inte ändra geometrin eller fälten i AppLinks lager och sträckor: redigeraren, Egenskaper och attributtabellen är spärrade, och en modul kan inte skriva i dem. Fritt för användaren är att ta bort, byta namn, ändra stil och slå av och på lagret. Sträckans profil och punktmoln kan användaren också ändra.
 - **Användarens namnbyte på ett lager består.** En synk byter lagrets namn bara om användaren inte har döpt om det.
 - **Lagren och sträckorna ligger först i en mapp "AppLink"** överst i lagerträdet. Tar användaren bort mappen skapas den igen när klienten nästa gång skapar något.
+- **Ett undantag: markhöjden.** `terrain.heights` ger höjden ur projektets höjdmodeller, som inte är AppLinks eget. Operationen listar och ändrar ingenting, och svaret säger bara slaget av modell som svarade (`dem` eller `tin`), aldrig vilket lager det var.
+- **Modulernas data om AppLinks sträckor nås med `objectKey`.** Klienten pekar ut sträckan med sin egen nyckel också när den frågar en modul, och inget id ur projektet går åt något håll. En modul når bara sträckor AppLink skapat. En nyckel PoleMate inte känner ger `unknown_key`, som annars (avsnitt 17).
 - **Vid en uppdatering gör PoleMate bara två saker:** lagerträdet uppdateras och kartan ritas om. PoleMate markerar inget, öppnar inga paneler och flyttar aldrig kameran av sig själv. Allt annat styr klienten, till exempel genom `camera.set`.
 
 ---
@@ -151,12 +158,12 @@ Varje meddelande är ett kuvert av en av tre slag.
 |------|--------|-------|
 | `type` | alla | `request`, `response` eller `event` |
 | `id` | fråga, svar | Heltal 1 till 2^53 − 1. Klienten väljer det. Det ska vara unikt bland förbindelsens obesvarade frågor. Svaret bär samma `id`. |
-| `to` | fråga | Krävs. `"host"` är PoleMate. `"module:<id>"` är reserverat (avsnitt 16). Allt annat ger `unknown_recipient`. |
-| `op` | fråga | Operationens namn, `[a-z][a-zA-Z0-9.]{0,63}`. |
+| `to` | fråga | Krävs. `"host"` är PoleMate. `"module:<id>"` är en modul (avsnitt 17). Allt annat ger `unknown_recipient`. |
+| `op` | fråga | Operationens namn, `[a-z][a-zA-Z0-9.]{0,63}`. Till en modul är det verktygets namn. |
 | `body` | fråga, svar, händelse | Ett JSON-objekt. Saknas det eller är det `null` räknas det som `{}`. |
 | `ok` | svar | `true` eller `false`. |
 | `error` | felsvar | `code`, `message`, `retryAfterMs`, `path` och ibland `details`. |
-| `from` | händelse | `"host"`. |
+| `from` | händelse | `"host"`, eller `"module:<id>"` för en moduls händelse (avsnitt 17). |
 | `event` | händelse | Händelsens namn. |
 | `seq` | händelse | Räknas upp per förbindelse. |
 
@@ -170,7 +177,7 @@ Varje meddelande är ett kuvert av en av tre slag.
 - `message` är svensk text för människor. Visa den gärna för användaren, men tolka den inte.
 - `retryAfterMs` är satt vid `busy`.
 - `path` är en JSON-pekare (RFC 6901) till det som är fel i frågan, till exempel `/body/features/12/geometry`. `~` och `/` i ett nyckelnamn skrivs `~0` och `~1`.
-- `details` finns bara ibland. Vid `limit_exceeded` är det `{"limit":"maxFeatures","max":250000,"actual":250001}`. Vid `unsupported_protocol` är det `{"min":1,"max":1}`.
+- `details` finns bara ibland. Vid `limit_exceeded` är det `{"limit":"maxFeatures","max":250000,"actual":250001}`. Vid `unsupported_protocol` är det `{"min":1,"max":1}`. Vid `module_error` är det `{"reason":"tool","moduleId":"com.example.module","code":"conflict"}` (avsnitt 17).
 
 ### Ordningen
 
@@ -224,10 +231,10 @@ Fel JSON-typ eller ett saknat fält i en operations `body` är `invalid_argument
 ```json
 {"type":"response","id":1,"ok":true,"body":{
   "protocol":1,
-  "server":{"product":"PoleMate","version":"3.14.1"},
-  "capabilities":["layers","layers.parts","styles","objects","objects.profile","objects.pointCloud","camera","events","format.shp","format.geojson","format.gpkg","geometry.point","geometry.line","geometry.polygon","geometry.z"],
-  "limits":{"maxMessageBytes":4194304,"maxLayers":50,"maxObjects":500,"maxFeatures":250000,"maxVerticesPerFeature":100000,"maxVerticesPerLayer":5000000,"maxObjectPoints":100000,"maxFields":64,"maxStringBytes":254,"maxIdBytes":64,"stagingIdleMs":60000},
-  "project":{"open":true,"editable":true,"viewOnly":false,"loading":false,"name":"Exempel","epsg":3006},
+  "server":{"product":"PoleMate","version":"3.14.2"},
+  "capabilities":["layers","layers.parts","styles","objects","objects.profile","objects.pointCloud","camera","events","format.shp","format.geojson","format.gpkg","geometry.point","geometry.line","geometry.polygon","geometry.z","terrain","modules.mcp","modules.events"],
+  "limits":{"maxMessageBytes":4194304,"maxLayers":50,"maxObjects":500,"maxFeatures":250000,"maxVerticesPerFeature":100000,"maxVerticesPerLayer":5000000,"maxObjectPoints":100000,"maxFields":64,"maxStringBytes":254,"maxIdBytes":64,"stagingIdleMs":60000,"maxHeightPoints":100000},
+  "project":{"open":true,"editable":true,"viewOnly":false,"loading":false,"modulesReady":true,"name":"Exempel","epsg":3006},
   "subscribed":["project.changed","project.saved","layer.changed","layer.removed","object.changed","object.removed","object.profileReady","object.pointCloudReady"]}}
 ```
 
@@ -243,10 +250,13 @@ Fel JSON-typ eller ett saknat fält i en operations `body` är `invalid_argument
 | `events` | Händelser |
 | `format.shp`, `format.geojson`, `format.gpkg` | Filformaten |
 | `geometry.point`, `geometry.line`, `geometry.polygon`, `geometry.z` | Geometrierna, och z-värden |
+| `terrain` | `terrain.heights` (markhöjden, avsnitt 6) och `sections` i `object.get` (avsnitt 10) |
+| `modules.mcp` | `module.list`, `module.describe` och frågor med `to: "module:<id>"` (avsnitt 17) |
+| `modules.events` | Händelser från modulerna, med `from: "module:<id>"` och mönstren `module:<id>/…` (avsnitt 14 och 17) |
 
-  Förmågorna `modules.mcp`, `modules.events`, `layers.patch`, `geometry.holes` och `geometry.multi` är reserverade. De finns inte i version 1 och ingår aldrig i svaret.
+  Förmågorna `layers.patch`, `geometry.holes` och `geometry.multi` är reserverade. De finns inte i version 1 och ingår aldrig i svaret. `terrain`, `modules.mcp` och `modules.events` är tillägg i version 1. En server utan dem (PoleMate 3.14.1) saknar operationerna och svarar `unknown_op`, eller `recipient_unavailable` på en fråga till en modul. Kontrollera därför förmågan först.
 - **`limits`** är taken (avsnitt 15). Klienten ska läsa dem ur svaret och inte hårdkoda dem.
-- **`project`** är projektets läge (avsnitt 6, `project.info`).
+- **`project`** är projektets läge (avsnitt 6, `project.info`). `modulesReady` är `true` när modulerna har startat för projektet. Före det svarar ett modulanrop `busy`, och `project.changed` kommer med `modulesReady: true` när de startat (avsnitt 17).
 - **`subscribed`** är de händelser förbindelsen prenumererar på.
 
 `bye` avslutar ordnat: svaret är `{}` och sedan stänger PoleMate förbindelsen. `ping` svarar `{}` och används för att se att förbindelsen lever.
@@ -281,6 +291,11 @@ Alla operationer skickas med `"to":"host"`. I exemplen nedan visas bara `op` och
 | `object.clearPointCloud` | `{"key"}` | `{"key"}` | ja |
 | `camera.get` | `{"crs"?}` | kamerans läge | nej |
 | `camera.set` | avsnitt 11 | kamerans läge | nej |
+| `terrain.heights` | `{"points":[…],"crs"?,"sources"?}` | `{"crs","heights","sources"?,"complete"}` | nej |
+| `module.list` | `{}` | `{"modules":[…]}` | nej |
+| `module.describe` | `{"moduleId"}` | en moduls verktyg med scheman | nej |
+
+Frågor till en modul (`to: "module:<id>"`) är en egen grupp: avsnitt 17.
 
 Ett frågetecken efter ett fältnamn betyder att fältet är valfritt. `null` och ett utelämnat fält är samma sak.
 
@@ -288,9 +303,10 @@ Ett frågetecken efter ett fältnamn betyder att fältet är valfritt. `null` oc
 
 | Läge | Vad som gäller |
 |------|----------------|
-| Inget projekt öppet | Allt utom `hello`, `bye`, `ping`, `events.subscribe`, `project.info` och `catalog.voltages` ger `no_project`. |
-| Projektet öppnat med Bara titta | Det som skriver ger `view_only`. Läsning och kameran fungerar. |
-| Öppning, inläsning eller stängning pågår | Det som skriver ger `busy` med `retryAfterMs` 500. |
+| Inget projekt öppet | Allt utom `hello`, `bye`, `ping`, `events.subscribe`, `project.info`, `catalog.voltages`, `module.list` och `module.describe` ger `no_project`. Det gäller också `terrain.heights` och frågor till en modul. |
+| Projektet öppnat med Bara titta | Det som skriver ger `view_only`. Läsning, kameran och `terrain.heights` fungerar. Ett modulverktyg som skriver svarar `view_only` (modulen avgör vilka). |
+| Öppning, inläsning eller stängning pågår | Det som skriver ger `busy` med `retryAfterMs` 500. Frågor till en modul ger `busy` på samma sätt. |
+| Modulerna har inte startat för projektet (`modulesReady` är `false` i `project.info`) | Frågor till en modul ger `busy` med `retryAfterMs` 500. Vänta på `project.changed` med `modulesReady: true` (avsnitt 17). |
 | En annan förbindelse skriver samma nyckel | `busy`. |
 | Användaren redigerar samma sträcka eller fil i PoleMate | `busy` med `retryAfterMs` 1000. |
 | En sparning pågår | Spärrar ingenting. Det som ändras går med nästa sparning. |
@@ -316,13 +332,14 @@ Klienten väntar på `project.changed` (avsnitt 14) i stället för att fråga o
 ```
 
 ```json
-{"open":true,"editable":true,"viewOnly":false,"loading":false,"name":"Exempel","epsg":3006}
+{"open":true,"editable":true,"viewOnly":false,"loading":false,"modulesReady":true,"name":"Exempel","epsg":3006}
 ```
 
 - `open`: ett projekt är öppet.
 - `editable`: projektet är öppet för redigering. Då går det att skriva.
 - `viewOnly`: projektet är öppnat med Bara titta.
 - `loading`: projektet håller på att öppnas eller läsas in.
+- `modulesReady`: modulerna har startat för projektet och kan anropas (avsnitt 17). Fältet saknas när inget projekt är öppet.
 - `name` är projektets namn (sökvägen visas aldrig) och `epsg` projektets koordinatsystem. De saknas när inget projekt är öppet.
 
 Det här är allt klienten ser av projektet utanför sitt eget.
@@ -433,10 +450,13 @@ Tar bort lagret, dess plats i lagerträdet och dess stil. Filerna tas bort vid n
  "length":273.7,"bbox":[674000.0,6580800.0,674250.5,6580910.2],"revision":7,
  "profile":{"present":false,"stepInterval":null,"sideLines":[]},"pointCloud":false,
  "description":"","crs":3006,
- "points":[[674000.0,6580800.0],[674250.5,6580910.2]]}
+ "points":[[674000.0,6580800.0],[674250.5,6580910.2]],
+ "sections":[0.0,273.7]}
 ```
 
 Har sträckan höjd skrivs varje punkt med tre tal.
+
+`sections` har ett tal per punkt, i samma ordning som `points`: sträckans horisontella 2D-längd i meter från första punkten till punkten, mätt i projektets koordinatsystem. Det är samma mått som profilens sektion (avsnitt 10, `object.getProfile`), så klienten kan para ihop sina punkter med profilens rader utan att räkna själv. Längden i ett annat system än projektets ger en annan sektion. Första talet är alltid 0. Fältet finns när förmågan `terrain` finns.
 
 ### `object.remove`, `object.clearPointCloud`
 
@@ -458,6 +478,68 @@ Se avsnitt 11.
 
 Se avsnitt 8.
 
+### `terrain.heights`
+
+Ger markhöjden i positioner. Kräver ett öppet projekt (`no_project`), skriver ingenting och går också när projektet är öppnat med Bara titta.
+
+```json
+{"points":[[674032.1,6580822.4],[674300.0,6580900.0]],"crs":3006,"sources":true}
+```
+
+```json
+{"crs":3006,"heights":[41.234,null],"sources":["dem",null],"complete":true}
+```
+
+| Fält i frågan | Krav |
+|---------------|------|
+| `points` | Krävs. Minst 1 och högst `maxHeightPoints` (100 000) positioner `[x, y]`. Ett tredje tal i en position läses men används inte. Talen ska vara ändliga och inom ±1e8. Fler punkter ger `limit_exceeded`. |
+| `crs` | Heltal, valfritt. EPSG för punkterna, annars förval enligt avsnitt 7. Ett system som inte stöds ger `crs_unsupported`, en omräkning som misslyckas `transform_failed`. |
+| `sources` | Sant eller falskt, förval `false`. `true` ger också slaget av höjdmodell per punkt. |
+
+- **`heights`** har ett värde per punkt i samma ordning, i meter, avrundat till millimeter. Höjden är den som kartan själv använder: den översta synliga höjdmodellen (DEM eller TIN) i lagerträdet som har en höjd i punkten svarar. En avkryssad höjdmodell svarar aldrig.
+- **`null`** betyder att ingen synlig höjdmodell har någon höjd i punkten, eller att den modell som skulle ha svarat inte är inläst än (se `complete`).
+- **`sources`** finns bara när frågan bad om den. Den har ett värde per punkt: `"dem"`, `"tin"` eller `null` där höjden saknas. Svaret säger aldrig vilket lager det var.
+- **`complete`** är `false` när en synlig höjdmodell ännu läses in. Då kan ett `null` betyda "inte inläst än" i stället för "ingen höjd". PoleMate skickar ingen händelse när inläsningen är klar: klienten får fråga om senare. En höjdmodell vars fil saknas eller inte gick att läsa väntas inte på. Är `complete` `true` betyder `null` att höjd saknas.
+- **Koordinaterna** räknas om som annars (avsnitt 7), och `crs` i svaret är det som användes. Höjden räknas inte om.
+
+### `module.list`
+
+Listar de moduler klienten kan anropa. Fungerar också utan öppet projekt.
+
+```json
+{}
+```
+
+```json
+{"modules":[
+  {"moduleId":"com.example.module","name":"Exempelmodul","version":"1.4.0",
+   "tools":["applink.catalog","applink.state"]}]}
+```
+
+- Listan har bara moduler som är laddade och för vilka användaren har licens, och bara verktyg vars namn börjar med `applink.`.
+- `moduleId` är det som `to: "module:<id>"` ska ha. `tools` är verktygens namn, som `op` i en fråga till modulen.
+- Att en modul finns i listan betyder inte att den kan anropas just nu: den svarar `busy` tills `modulesReady` är `true`.
+
+### `module.describe`
+
+Ger en moduls verktyg med scheman. Fungerar också utan öppet projekt.
+
+```json
+{"moduleId":"com.example.module"}
+```
+
+```json
+{"moduleId":"com.example.module","name":"Exempelmodul","version":"1.4.0",
+ "tools":[
+   {"name":"applink.state","description":"Revisionen per sträcka.",
+    "inputSchema":{"type":"object","properties":{"objectKey":{"type":"string"}}}}]}
+```
+
+- `description` är verktygets beskrivning och `inputSchema` dess argument som ett JSON Schema. Det är `null` när modulen inte lämnat något läsbart schema.
+- Schemat är skrivet för klienten: en sträcka pekas ut med `objectKey` (avsnitt 17).
+- Svaret bär inte modulens bruksanvisning. Hur verktygen används står i modulens egen manual.
+- `moduleId` krävs (text). En modul som inte är laddad eller inte har några verktyg för AppLink ger `recipient_unavailable`. En laddad modul som användaren saknar licens för står inte i `module.list` och ger `license_missing`.
+
 ---
 
 ## 7. Koordinatsystemen
@@ -469,7 +551,7 @@ Se avsnitt 8.
 - Stödda koordinatsystem: SWEREF 99 (3006, och de lokala zonerna 3007–3018), RT 90 (3019–3024) och WGS 84 (4326). Web Mercator (3857) godtas som klientens system men inte norr eller söder om ±85,0511°. Ett system som inte stöds ger `crs_unsupported`.
 - **En omräkning som misslyckas är alltid ett fel, `transform_failed`.** PoleMate skriver aldrig råkoordinater. Det som inte gick att räkna om har inte skrivits.
 - Koordinaterna ska vara ändliga tal inom ±1e8.
-- Höjden (`z`) räknas inte om.
+- Höjden (`z`) räknas inte om, åt något håll: en position skickas och kommer tillbaka med samma `z`. Det gäller också `terrain.heights`, som ger höjden i projektets höjdsystem för punkter som räknats om till projektets koordinatsystem.
 - Längder och avstånd (ledningsgata, stegintervall, sidolinjer, `length`) är i meter oavsett koordinatsystem.
 
 ---
@@ -1000,6 +1082,8 @@ När användaren tar bort en sträcka tas profilen och punktmolnet med. Händels
 
 Klienten ställer kameran själv. **PoleMate flyttar aldrig kameran av sig själv för AppLinks skull**, inte heller efter en synk. Kameran flyttas bara på `camera.set`.
 
+**Flytta kameran bara när något skapats, och en gång.** En klient anropar `camera.set` när den har skapat något (`created: true` i svaret), aldrig vid en uppdatering av något som redan finns: användaren tittar kanske på ett annat ställe. Skapar klienten flera saker flyttar den kameran en gång, sist, runt allt den skapat, inte efter varje sak.
+
 ### `camera.get`
 
 ```json
@@ -1099,18 +1183,18 @@ Koden är kontraktet. `message` är svensk text för människor.
 | `bad_request` | Meddelandet är felaktigt uppbyggt: trasig JSON, för djupt, dubbla nycklar, fel typ eller fel `id`. | Rätta programmet. Försök inte igen med samma meddelande. |
 | `unsupported_protocol` | `hello` har ingen gemensam protokollversion. `details` bär serverns intervall. | Visa att klienten och PoleMate inte passar ihop. Uppdatera det som är äldst. |
 | `hello_required` | En fråga kom före `hello`. | Skicka `hello` först. |
-| `unknown_op` | Operationen finns inte. | Kontrollera `capabilities`. Rätta stavningen. |
+| `unknown_op` | Operationen finns inte. Till en modul: verktyget börjar inte med `applink.`, eller modulen har inget verktyg med det namnet. | Kontrollera `capabilities` och `module.describe`. Rätta stavningen. |
 | `unknown_recipient` | `to` är något annat än `host` eller `module:<id>`. | Rätta `to`. |
-| `recipient_unavailable` | `to` är `module:<id>`. Modulerna går inte att nå i version 1. Förbindelsen står kvar. | Sluta skicka till moduler. |
-| `invalid_argument` | Ett fält saknas, har fel typ eller ett ogiltigt värde. `path` pekar ut var. | Rätta det som `path` pekar på. Försök inte igen oförändrat. |
-| `limit_exceeded` | Ett tak är överskridet. `details` har `limit` (taket, till exempel `maxFeatures`, `maxLayers`, `maxSideLines`), `max` och `actual`. | Dela upp eller minska. Läs taken ur `hello`. |
+| `recipient_unavailable` | `to` är `module:<id>` och modulen är inte laddad eller har inga verktyg för AppLink, eller PoleMate saknar förmågan `modules.mcp`. En laddad modul utan licens ger i stället `license_missing`. Förbindelsen står kvar. | Visa att modulen saknas. Fråga `module.list` igen vid `project.changed`. |
+| `invalid_argument` | Ett fält saknas, har fel typ eller ett ogiltigt värde. `path` pekar ut var. Till en modul: `objectId` eller `objectIds` i frågan, eller en `objectKey` som inte är text. Också när modulen själv nekar ett argument. | Rätta det som `path` pekar på. Försök inte igen oförändrat. |
+| `limit_exceeded` | Ett tak är överskridet. `details` har `limit` (taket, till exempel `maxFeatures`, `maxLayers`, `maxSideLines`, `maxHeightPoints`), `max` och `actual`. Också när en moduls svar är större än `maxMessageBytes`. | Dela upp eller minska. Läs taken ur `hello`. |
 | `no_project` | Inget projekt är öppet. | Vänta på `project.changed` med `open: true`. |
 | `view_only` | Projektet är öppnat med Bara titta och frågan skriver. | Visa att projektet måste öppnas för redigering. Vänta på `project.changed` med `editable: true`. |
-| `busy` | PoleMate öppnar, läser in eller stänger projektet (`retryAfterMs` 500), en annan förbindelse skriver samma nyckel (500), eller användaren redigerar samma sträcka eller fil i PoleMate (1000). `retryAfterMs` säger när. | Försök igen efter `retryAfterMs`, eller direkt vid `project.changed`. Ge upp efter en minut. |
-| `unknown_key` | Nyckeln finns inte bland AppLinks lager eller sträckor. | Synka lagret eller sträckan. Användaren kan ha tagit bort det. |
+| `busy` | PoleMate öppnar, läser in eller stänger projektet (`retryAfterMs` 500), modulerna har inte startat för projektet (500), en annan förbindelse skriver samma nyckel (500), eller användaren redigerar samma sträcka eller fil i PoleMate (1000). `retryAfterMs` säger när. Också när en modul själv svarar `busy`. | Försök igen efter `retryAfterMs`, eller direkt vid `project.changed`. Ge upp efter en minut. |
+| `unknown_key` | Nyckeln finns inte bland AppLinks lager eller sträckor. Gäller också en `objectKey` eller `objectKeys` i en fråga till en modul. | Synka lagret eller sträckan. Användaren kan ha tagit bort det. |
 | `unknown_sync` | `syncId` är okänt, avbrutet, avslutat eller utgånget (60 s utan del, eller projektet stängdes). | Börja om med `layer.syncBegin`. |
 | `invalid_state` | Det går inte i det här läget: en synk i delar pågår redan på förbindelsen, en andra `hello`, en sträcka saknar profil vid `object.pointCloud` eller `object.getProfile`, eller ett lager eller en sträcka utan innehåll vid `camera.set` med `fit`. | Avsluta eller avbryt synken som pågår. Skapa profilen först. |
-| `license_missing` | `object.pointCloud` utan licenskoden LAS. | Visa att punktmoln kräver LAS. Försök inte igen. |
+| `license_missing` | `object.pointCloud` utan licenskoden LAS, eller en fråga till en modul vars licenskod användaren saknar. Modulen anropas inte. | Visa att funktionen kräver licensen. Försök inte igen. |
 | `no_point_clouds` | Projektet har inget punktmoln som går att läsa. | Visa att användaren måste lägga till ett punktmolnslager. |
 | `crs_unsupported` | Ett EPSG-nummer i frågan stöds inte. | Använd ett stött system (avsnitt 7). |
 | `transform_failed` | Koordinaterna gick inte att räkna om. Ingenting har skrivits. | Kontrollera koordinaterna och systemet. |
@@ -1118,6 +1202,7 @@ Koden är kontraktet. `message` är svensk text för människor.
 | `write_failed` | Filen gick inte att skriva, till exempel för att ett annat program håller den. Originalet är orört. | Försök igen senare. Visa felet om det består. |
 | `internal` | Ett internt fel i PoleMate. | Försök igen en gång. Visa felet och be användaren rapportera det. |
 | `shutting_down` | PoleMate avslutas. | Stäng förbindelsen och anslut igen när PoleMate startat. |
+| `module_error` | En modul svarade med ett fel som inte har en egen kod i protokollet, ett svar som bryter formen, eller inte i tid. `details.reason` säger vilket (`tool`, `response` eller `timeout`), `details.moduleId` vilken modul, och `details.code` modulens egen felkod vid `tool`. | Läs `details.code` och modulens manual. Se avsnitt 17. |
 
 Klienten ignorerar en felkod den inte känner och behandlar den som ett allmänt fel.
 
@@ -1143,9 +1228,15 @@ En prenumeration är en lista mönster, i `hello` (`subscribe`) eller i `events.
 
 - `*`: alla händelser,
 - `layer.*`: alla händelser som börjar med `layer.`,
-- ett fullständigt namn, till exempel `object.removed`.
+- ett fullständigt namn, till exempel `object.removed`,
+- en moduls händelser (förmågan `modules.mcp` och `modules.events`):
+  - `module:<id>/*`: alla händelser från modulen,
+  - `module:<id>/<händelse>`: en bestämd händelse, till exempel `module:com.example.module/changed`,
+  - `module:<id>/<prefix>.*`: alla händelser som börjar med `<prefix>.`.
 
-Ett mönster har högst 64 tecken, och `*` står bara sist. Högst 32 mönster.
+Ett mönster har högst 64 tecken, och `*` står bara sist. Ett modulmönster `module:<id>/…` har högst **160** tecken. Högst 32 mönster, båda slagen tillsammans.
+
+**`*` och `layer.*` gäller bara PoleMates egna händelser.** En moduls händelser kommer bara till en förbindelse som har ett mönster för just den modulen. `subscribed` i svaren listar PoleMates händelser först och modulmönstren sist.
 
 ### Händelserna i version 1
 
@@ -1160,6 +1251,9 @@ Ett mönster har högst 64 tecken, och `*` står bara sist. Högst 32 mönster.
 | `object.profileReady` | `{"key"}` | Profilens bakgrundsjobb är klart. |
 | `object.pointCloudReady` | `{"key","ok","message"?}` | Skuggningen som klienten begärt med `object.pointCloud` är klar (`ok` sant eller falskt). |
 | `server.closing` | `{}` | PoleMate avslutas. Går alltid, också utan prenumeration, och kan gå förlorad. |
+| `module.eventsDropped` | `{"moduleId","count"}` | En moduls händelser har tappats av strypningen (avsnitt 17). Går bara till förbindelser som har ett mönster för modulen, och högst en gång per sekund. |
+
+Händelserna från modulerna (`from: "module:<id>"`) står i avsnitt 17.
 
 - **`source`** är `"user"` när användaren ändrat eller tagit bort något i PoleMate, och `"applink"` när en annan förbindelse gjort det. Den förbindelse som gjorde ändringen får inte händelsen. Den fick redan svaret. En `layer.sync` där inget ändrats ger ingen händelse. En skrivning som blir klar efter att den skrivande förbindelsen stängts ger ändå de andra händelsen med `source:"applink"`.
 - **`what`** är en lista med det som ändrats: `content`, `style`, `name`, `geometry`, `fields`, `profile` eller `pointCloud`.
@@ -1195,6 +1289,7 @@ Taken står i `limits` i `hello`-svaret. Förvalen:
 | `maxStringBytes` | 254 | Bredd på ett textfält. |
 | `maxIdBytes` | 64 | Ett feature-id. |
 | `stagingIdleMs` | 60 000 | Tid utan en ny del innan en synk i delar avbryts. |
+| `maxHeightPoints` | 100 000 | Punkter i en fråga till `terrain.heights`. |
 
 Fasta gränser som inte går att ställa:
 
@@ -1215,7 +1310,13 @@ Fasta gränser som inte går att ställa:
 | `displayName` | högst 128 byte |
 | `clientVersion` | högst 64 byte |
 | `hello.capabilities` | högst 64 poster |
-| `subscribe` | högst 32 mönster, vart och ett högst 64 tecken |
+| `subscribe` | högst 32 mönster, vart och ett högst 64 tecken (ett modulmönster `module:<id>/…` högst 160) |
+| Modulens id i `to` | `[A-Za-z0-9._-]{1,64}` |
+| Modulens verktygsnamn | `applink.` följt av `op`-regeln: `[a-z][a-zA-Z0-9.]{0,63}` |
+| Modulens svar | högst `maxMessageBytes` (annars `limit_exceeded`) |
+| Väntan på en modul | 60 s (annars `module_error` med `reason` `timeout`) |
+| En moduls händelse | högst 16 KiB (`body` som JSON-text), annars tappas den |
+| Strypning av en moduls händelser | 100 i följd, sedan 20 per sekund per modul |
 | Fältnamn i shapefil | 1–10 byte |
 | Fältnamn i GeoJSON och GeoPackage | 1–64 byte |
 | Heltalsfält | bredd 1–9 (shapefil) eller 1–18 |
@@ -1249,7 +1350,7 @@ Klienten skriver sin egen förbindelse av fem delar. Allt de behöver finns i av
 
 ### Händelserna
 
-Ett meddelande med `type: "event"` lämnas till ett återanrop med händelsens namn och `body` (avsnitt 14). Klienten behöver inte svara. `project.changed` är dessutom tecknet att skicka om det som väntar efter `busy` (se nedan).
+Ett meddelande med `type: "event"` lämnas till ett återanrop med händelsens namn och `body` (avsnitt 14). En klient som använder modulerna lämnar också `from` till återanropet: en moduls händelse har `from: "module:<id>"` (avsnitt 17) och kan heta samma som en av PoleMates. Klienten behöver inte svara. `project.changed` är dessutom tecknet att skicka om det som väntar efter `busy` (se nedan).
 
 ### Stora lager
 
@@ -1414,9 +1515,12 @@ private:
             const Json counts = member(body, "counts");
             std::printf("Tillagda %lld, ändrade %lld, borttagna %lld\n", static_cast<long long>(integer(counts, "added")),
                         static_cast<long long>(integer(counts, "changed")), static_cast<long long>(integer(counts, "removed")));
+            // Kameran flyttas bara när lagret skapades, aldrig vid en uppdatering (avsnitt 11).
             // Ändringens låda passar direkt som fit.bbox.
             const auto box = body.find("changedBbox");
-            if (box != body.end() && box->is_array())
+            const auto created = body.find("created");
+            if (created != body.end() && created->is_boolean() && created->get<bool>() && box != body.end() &&
+                box->is_array())
                 showChanged(*box);
         });
     }
@@ -1447,13 +1551,132 @@ private:
 
 Klienten ska vara en medlem i ett fönster eller en tjänst och dö före `glaze::App`. Den ska inte vara global eller statisk.
 
-### Det som är reserverat för modulerna
+### Det som är reserverat
 
-Protokollet har redan nu mottagare, så att modulerna kan nås senare utan att klienterna bryts.
-
-- **`to: "module:<id>"`** med `<id>` på formen `[A-Za-z0-9._-]{1,64}` är reserverat. I version 1 svarar servern `recipient_unavailable` och förbindelsen står kvar. Klienten ska inte skicka till moduler.
-- **Förmågan `modules.mcp`** är reserverad. När den finns i `capabilities` går en fråga med `to: "module:<id>"` till modulen, med `op` som modulens verktygsnamn och `body` som verktygets argument. Svaret kommer som vanligt.
-- **Förmågan `modules.events`** är reserverad. När den finns kommer händelser från modulerna med `from: "module:<id>"`, och en klient prenumererar med `module:<id>/*`.
-- Förmågorna **`layers.patch`** (ändringar per feature), **`geometry.holes`** (hål i ytor) och **`geometry.multi`** (multigeometrier) är också reserverade och finns inte i version 1.
+Förmågorna **`layers.patch`** (ändringar per feature), **`geometry.holes`** (hål i ytor) och **`geometry.multi`** (multigeometrier) är reserverade. De finns inte i version 1 och ingår aldrig i svaret.
 
 En klient som kontrollerar `capabilities` före varje användning av något nytt fungerar mot både dagens och senare versioner.
+
+---
+
+## 17. Modulerna
+
+En modul är ett tillägg till PoleMate som kan erbjuda klienter egna verktyg: beräkningar, uppslag och synk av data som modulen äger. Klienten når dem genom AppLink. Kuvertet är detsamma som för PoleMate själv, men `to` pekar på modulen. Modulen kan också skicka händelser till klienten.
+
+Det här avsnittet beskriver vägen till modulen: kuvertet, nycklarna, felen, väntan och händelserna. **Vilka verktyg en modul har, vad de heter, vilka argument och svar de har och vilka händelser modulen skickar står i modulens egen manual.** Den här manualen känner inga verktyg.
+
+Förutsättningar:
+
+- PoleMate 3.14.2 eller senare, med förmågorna `modules.mcp` (anrop) och `modules.events` (händelser) i `hello`.
+- Användaren har licens för modulen (modulens licenskod, utöver LNK), och modulen är laddad.
+- Ett projekt är öppet och modulerna har startat (`modulesReady` är `true`).
+
+### Hitta modulen
+
+`module.list` listar modulerna och verktygens namn, `module.describe` ger verktygens beskrivningar och scheman (avsnitt 6). Båda fungerar utan öppet projekt. Verktygens namn börjar alltid med `applink.`, följer `op`-regeln (`[a-z][a-zA-Z0-9.]{0,63}`, alltså inget `_`) och är de enda en modul erbjuder klienter. Resten av modulens verktyg når klienten inte.
+
+### Anropet
+
+```json
+{"type":"request","id":31,"to":"module:com.example.module","op":"applink.state","body":{"objectKey":"ledning-12"}}
+```
+
+```json
+{"type":"response","id":31,"ok":true,"body":{"objectKey":"ledning-12","revision":12}}
+```
+
+Verktyget i exemplet är påhittat.
+
+- `to` är `module:` följt av `moduleId` ur `module.list`.
+- `op` är verktygets namn och `body` verktygets argument, ett JSON-objekt. Saknat eller `null` räknas som `{}`.
+- `hello` ska vara skickat, annars `hello_required`. Ett verktyg som inte finns hos modulen, eller vars namn inte börjar med `applink.`, ger `unknown_op`.
+- Läget prövas i den här ordningen: öppning eller stängning pågår ger `busy` (500 ms), inget projekt ger `no_project`, modulerna har inte startat ger `busy` (500 ms) och en modul som inte är laddad, eller som inte har några verktyg för AppLink, ger `recipient_unavailable`. Saknar användaren modulens licens ger servern `license_missing` och modulen anropas aldrig.
+- Frågor till modulen går i förbindelsens kö som alla andra. Medan ett modulanrop väntar står kön still, så nästa fråga på samma förbindelse börjar först när svaret kommit.
+- Ett modulanrop tar inget av nyckellåsen: en annan förbindelse kan synka samma sträcka medan modulen arbetar.
+
+### Sträckorna: `objectKey` och `objectId`
+
+En modul kan arbeta med AppLinks sträckor. Klienten pekar då ut sträckan med sin egen nyckel, samma som i `object.sync`:
+
+- `objectKey` är en text, och `objectKeys` en lista med text. De får stå på vilken nivå som helst i `body`.
+- PoleMate byter nyckeln mot sträckans id åt modulen, och tillbaka i svar och händelser. Klienten ser aldrig ett id ur projektet.
+- **`objectId` och `objectIds` är reserverade namn.** Skickar klienten ett av dem ger servern `invalid_argument` med en pekare. Det gör också en `objectKey` som inte är text och en `objectKeys` som inte är en lista med text.
+- En nyckel som AppLink inte känner ger `unknown_key`, med en pekare till nyckeln, på samma sätt som för PoleMates egna operationer. Det går inte att nå en sträcka AppLink inte skapat.
+- Modulens egna nycklar och namn för sina saker (till exempel en lista med poster och en nyckel per post) är modulens. Reglerna för dem står i modulens manual.
+
+### Svaret
+
+- Ett lyckat svar har `ok: true`, och `body` är modulens svar, ett JSON-objekt. Tomt svar blir `{}`.
+- Ett svar som inte är ett JSON-objekt (en lista, ett tal, text som inte är JSON) ger `module_error` med `details.reason` `"response"`. Det gör också ett `objectId` i svaret som inte hör till en sträcka AppLink skapat. Id:t står aldrig i felet.
+- Ett svar vars kodade kuvert är större än `maxMessageBytes` (4 MiB) ger `limit_exceeded`. Klienten ber då modulen om mindre i taget.
+- En bild i modulens svar ignoreras.
+
+### Felen
+
+| Modulen svarar | Klienten får |
+|----------------|--------------|
+| `invalid_argument`, `invalid_state`, `busy`, `view_only` eller `limit_exceeded` | Samma kod och modulens `message`, kortad till högst 1000 byte. `path` är modulens pekare med `/body` först, och ett led som heter `objectId` heter `objectKey`. `retryAfterMs` och `details` följer med; ett `busy` utan väntetid får 500 ms. Blir felsvaret större än `maxMessageBytes` kommer `limit_exceeded` i stället. |
+| En annan kod (till exempel `conflict`, `not_ready` eller `license`) | `module_error` med `details` `{"reason":"tool","moduleId":"…","code":"<modulens kod>"}` och modulens `message`. |
+| Ett svar som bryter formen | `module_error` med `details.reason` `"response"`. |
+| Ingenting inom 60 s | `module_error` med `details.reason` `"timeout"`. |
+
+```json
+{"type":"response","id":32,"ok":false,"error":{"code":"module_error","message":"Sträckan har ändrats sedan du hämtade den.","retryAfterMs":null,"path":null,"details":{"reason":"tool","moduleId":"com.example.module","code":"conflict"}}}
+```
+
+- Klienten bygger sin logik på `code`, och för `module_error` på `details.reason` och `details.code`. Modulens manual säger vad dess koder betyder.
+- `view_only` är modulens eget beslut. PoleMate vet inte vilka verktyg som skriver, så modulen avgör, och verktyg som bara läser svarar som vanligt när projektet är öppnat med Bara titta.
+- Felen från PoleMate själv (`no_project`, `busy`, `recipient_unavailable`, `license_missing`, `unknown_op`, `unknown_key`) står i avsnitt 12.
+
+### Väntan: `pending` och 60 sekunder
+
+En modul kan svara att den inte är klar än. PoleMate frågar den då igen var 200:e millisekund, i högst 60 sekunder. Klienten ser inget av det: den får ett svar när modulen är klar, eller `module_error` med `reason` `"timeout"` efter 60 sekunder. Klienten sätter därför sin egen tidsgräns på ett modulanrop till minst 70 sekunder. Stänger klienten förbindelsen medan modulen arbetar slutar PoleMate fråga, men modulen kan räkna klart.
+
+Medan ett anrop väntar står förbindelsens kö still (avsnitt 4, Ordningen). Ett verktyg som tar tid ska därför vara ett jobb.
+
+### Jobb för långa beräkningar
+
+Ett verktyg som kan ta mer än några sekunder svarar direkt och gör arbetet i bakgrunden. När det är klart skickar modulen en händelse, och klienten hämtar resultatet med ett annat anrop:
+
+1. Klienten anropar verktyget som startar beräkningen. Svaret kommer direkt.
+2. Klienten fortsätter. Kön är fri.
+3. Modulen skickar en händelse (till exempel `calculated`) när beräkningen är klar.
+4. Klienten hämtar resultatet med modulens läsverktyg.
+
+Modulens manual säger vilka verktyg som är jobb och vilken händelse som betyder klart. Klienten väntar på händelsen och frågar inte om och om igen.
+
+### Händelserna
+
+En klient prenumererar på en moduls händelser med `module:<id>/*`, `module:<id>/<händelse>` eller `module:<id>/<prefix>.*` i `hello` (`subscribe`) eller `events.subscribe` (avsnitt 14). Mönstret `*` gäller inte modulerna.
+
+```json
+{"type":"event","from":"module:com.example.module","event":"changed","seq":17,"body":{"objectKey":"ledning-12","revision":12}}
+```
+
+- `from` är modulen och `event` modulens eget namn på händelsen (`[a-z][a-zA-Z0-9.]{0,63}`). `body` är ett JSON-objekt där `objectId` har blivit `objectKey`. `seq` räknas upp per förbindelse tillsammans med PoleMates egna händelser.
+- Händelserna går till alla förbindelser med ett matchande mönster, också den som just gjorde anropet som orsakade händelsen.
+- En händelse om en sträcka som inte är AppLinks når aldrig klienten. En händelse från en modul vars licens användaren saknar tappas.
+- **Ordningen:** en händelse kan komma före svaret på anropet som orsakade den. Klienten får inte anta att svaret kommer först. Klienten följer revisionerna (se nedan).
+- **Storleken:** högst 16 KiB per händelse. Större tappas.
+- **Strypningen:** PoleMate släpper igenom 100 händelser i följd från en modul och sedan 20 per sekund. Det som tappas meddelas som värdhändelsen `module.eventsDropped` med `{"moduleId","count"}`, högst en gång per sekund, till förbindelser som har ett mönster för modulen:
+
+```json
+{"type":"event","from":"host","event":"module.eventsDropped","seq":18,"body":{"moduleId":"com.example.module","count":37}}
+```
+
+Då har klienten missat händelser och jämför allt den följer mot modulen.
+
+### Hålla data i takt: revisionerna
+
+PoleMate och modulen ger bara besked om att något ändrats. Klienten avgör själv om modulen har nyare data än den själv och hämtar då. Det kräver att modulen numrerar sina ändringar, och modulens manual säger hur. En klient som följer en moduls data gör så här:
+
+- Den minns den revision den fick i senaste svaret eller hämtningen, per sträcka.
+- Den jämför med modulens billiga verktyg för revisioner när den ansluter, när `project.changed` kommer med `modulesReady: true` och efter `module.eventsDropped`.
+- Den hämtar det som har en högre revision än den egna.
+- En händelse med en revision klienten redan har (från sitt eget synkanrop) kräver ingen hämtning.
+- Användaren kan stänga projektet utan att spara. Då rullas modulens data tillbaka tillsammans med PoleMates egna ändringar (avsnitt 8, Stäng utan att spara). Klienten jämför därför revisionerna efter `project.changed`.
+
+### `modulesReady`
+
+Modulerna startar först när kartan varit lugn en stund och projektets data är inläst. Före det svarar PoleMate `busy` (500 ms) på ett modulanrop. `project.changed` kommer med `modulesReady: true` när modulerna har startat, och är tecknet att skicka om det som väntar. `modulesReady` är `false` mellan en öppning och startet.
+

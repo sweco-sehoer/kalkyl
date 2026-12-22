@@ -1,14 +1,7 @@
 # libs/anCalc
 
-Normalspannsberäkningen som rena funktioner, utan databas och GUI. Biblioteket heter `kalkyl_ancalc`, namnrymden `kalkyl::ancalc`
-och includes skrivs `"anCalc/normal_span.h"`. Det beror på `tableText` (`kalkyl_tabletext`, PRIVATE) för talen i kontrolltexterna.
-Normalspannsberäkningen följer `ref/Normalspannberäkning.xlsm` enligt `doc/plans/archive/2026-11-23_Normalspann.md` avsnitt 2 och 5.1–5.2.
+Normalspannsberäkningen enligt `ref/Normalspannberäkning.xlsm`. Planen är `doc/plans/archive/2026-11-23_Normalspann.md`, avsnitt 2 och 5.1–5.2.
 
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_ancalc` (testet `ancalc` ligger i `tests/`) |
-| `normal_span.h` | `SpanPole`, `SpanLimits`, `SpanCheck`, `SpanResult`, `SpanIssue`, `SpanCalculation`, `calculateNormalSpan`, `roundTenth` och texterna `ratioText`, `adjacentText`, `localText` |
-| `normal_span.cpp` | Valideringen, aₙ, aₙ,ΔH, medelspannet, totallängden och kontrollerna 1–5 |
 ## Regler
 
 - **Rena funktioner:** inget tillstånd, ingen I/O. Resultatet lagras aldrig utan räknas om från indata.

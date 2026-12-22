@@ -1,25 +1,7 @@
 # libs/lineHeightSheet
 
-Linhöjdsbladet i fliken Linhöjder som en egen GlazeUI-widget, `kalkyl::lineheightsheet::LineHeightSheet` (`kalkyl_lineheightsheet`).
-Den ritar `lineheight::Sheet` (libs/lineHeight) som Excel-förlagan och redigerar inmatningscellerna.
-Bladet sparar inget självt: huvudfönstret läser `lastCommit()` i `onCommit` och skriver i projektet.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | OBJECT-biblioteket `kalkyl_lineheightsheet` och länkningen in i `glaze-render` och `GlazeBuilder` |
-| `line_height_sheet.h` | `LineHeightSheet : glaze::Panel`: `setSheet`, `setReadOnly`, `beginEdit`, `currentCell`, `lastCommit`, `onCommit`, `commitEdit`, `toolTipAt` |
-| `line_height_sheet.cpp` | Registreringen, måtten, ritningen, träffen, textfältet (`Editor`) och redigeringen |
-
-## OBJECT-bibliotek och registrering
-
-- Biblioteket är ett OBJECT-bibliotek. Länkaren stryker annars registreringen `GLAZE_REGISTER_WIDGET` ur ett statiskt bibliotek.
-- Registreringen står i `line_height_sheet.cpp` inne i namnrymden med det okvalificerade klassnamnet:
-  `GLAZE_REGISTER_WIDGET("lineheightsheet", LineHeightSheet)`. Makrot klistrar ihop klassnamnet till ett variabelnamn.
-- Medlemsraden i `.glazeui`-regionen skriver klassen med hela namnrymden (`kalkyl::lineheightsheet::LineHeightSheet linBlad;`),
-  så att verktygen hittar den i registret.
-- Med `-DGLAZE_TOOLS=ON` länkar den egna `CMakeLists.txt` in biblioteket i `glaze-render` och `GlazeBuilder` (de mål som finns).
-  Då ritas bladet på riktigt vid förhandsgranskningen. Presetet `tools` gör det.
-- VS Code-tillägget och den medföljande GlazeBuilder känner inte widgeten och ritar en ruta med klassnamnet. Det är GlazeUI:s regel för egna typer.
+Linhöjdsbladet i fliken Linhöjder som en egen widget. Den ritar `lineheight::Sheet` (`libs/lineHeight`) som Excel-förlagan och redigerar
+inmatningscellerna. Huvudfönstret läser `lastCommit()` i `onCommit` och skriver i projektet.
 
 ## Ritningen
 
@@ -53,9 +35,3 @@ Bladet sparar inget självt: huvudfönstret läser `lastCommit()` i `onCommit` o
 - `setSheet` följer den aktuella cellen på radens id (två block med samma Stolpnr skiljs åt). En öppen redigering står kvar med det som skrivits.
   Finns cellen inte kvar stängs fältet utan händelse.
 - Skrivskyddat (`setReadOnly(true)`) öppnas textfältet skrivskyddat, så att det går att markera och kopiera i, och `onCommit` fyras aldrig.
-- Tooltipen (`toolTipAt`) är cellens `toolTip`.
-
-## Tester
-
-`tests/lineheightsheet_test.cpp` (ctest `lineheightsheet`) provar bladet utan fönster (`beginEdit`, aktuell cell som följer sin rad, skrivskydd)
-och i ett dolt fönster: färgerna i planen räknas i bilden, som skrivs till `KALKYL_PROV_DIR/linhojder.png`. Utan skärm svarar testet 77.

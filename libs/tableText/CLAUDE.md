@@ -1,13 +1,6 @@
 # libs/tableText
 
-Tal med decimalkomma, tabbseparerat urklipp och inklistring som rena funktioner. Biblioteket heter `kalkyl_tabletext`,
-namnrymden `kalkyl::tabletext` och includes skrivs `"tableText/table_text.h"`. Det beror bara på standardbiblioteket.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_tabletext` (testet `tabletext` ligger i `tests/`) |
-| `table_text.h` | `parseDecimal`, `formatDecimal`, `normalizeDecimal`, `formatDecimalText`, `subtractDecimalText`, `shiftDecimalText`, `roundDecimalText`, `trimmed`, `parseTsv`, `formatTsv`, `planPaste`, `PasteCell` och `PastePlan` för tal med decimalkomma, Excel-urklipp och inklistring |
-| `table_text.cpp` | Implementationen av tabelltexten |
+Tal med decimalkomma, tabbseparerat urklipp och inklistring som rena funktioner. Biblioteket beror bara på standardbiblioteket.
 
 ## Regler
 

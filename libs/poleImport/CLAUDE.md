@@ -2,17 +2,7 @@
 
 Importen av en stolptabell från Excel som rena funktioner, utan I/O, databas och fönster: rubrikområdet, de sammansatta rubrikerna,
 poängen och valet av kolumner, utdraget av stolparna, rådataposten, problemen med importen och sträckorna som tappar en stolpe.
-Biblioteket heter `kalkyl_poleimport`, namnrymden `kalkyl::poleimport` och includes skrivs `"poleImport/pole_import.h"`.
-Det beror på `xlsx`, `poleTable` och `autoMode` (PUBLIC) och `tableText` (PRIVATE).
-Dialogen `src/windows/pole_import_dialog.*` och huvudfönstret använder funktionerna. Planen är `doc/plans/archive/2026-11-26_Import_stolptabell.md`, avsnitt 3.3–3.7 och 5.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_poleimport` (testet `poleimport` ligger i `tests/`) |
-| `pole_import.h` | Gränssnittet: `Mapping`, `Learned`, `HeaderArea`, `SourceColumn`, `Confidence`, `Candidate`, `FieldMatch`, `Recognition`, `normalizeHeader`, `findHeaderArea`, `sourceColumns`, `scoreField`, `recognize`, `bestSheet`, `mappingOf`, `confidenceText`, `SourceRow`, `Extraction`, `extract`, `poleRows`, `importRecord`, `Issue`, `importIssues` och `lostRanges` |
-| `recognize.cpp` | Normaliseringen, rubrikområdet, de sammansatta rubrikerna, poängtabellen, dataprovet, inlärningen, valet och `bestSheet` |
-| `extract.cpp` | Utdraget, `poleRows`, rådataposten, `importIssues` och `lostRanges` |
-| `internal.h` | Små hjälpfunktioner som bara `recognize.cpp` och `extract.cpp` delar (`cellAt`, `dataStartRow`, `rowCells`, `isDashOnly`, `collapseSpaces`, `valueKind`) |
+Planen är `doc/plans/archive/2026-11-26_Import_stolptabell.md`, avsnitt 3.3–3.7 och 5.
 
 Rådataposten `poletable::ImportRecord` ligger i `libs/poleTable/import_record.h`, eftersom `projectdb` och fönstret delar den.
 

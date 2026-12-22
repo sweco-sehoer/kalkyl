@@ -2,16 +2,8 @@
 
 Automatiskt läge som rena funktioner, utan databas och GUI: sträckorna i stolptabellen, normalspannets stolpar,
 panelens text, dubbletterna, markeringarna i tabellen och jämförelsen mellan Stolptabell efter och före.
-Biblioteket heter `kalkyl_automode`, namnrymden `kalkyl::automode` och includes skrivs `"autoMode/auto_mode.h"`.
-Det beror på `poleTable` och `anCalc` (PUBLIC) och `tableText` (PRIVATE). `projectdb` (synkningen av de automatiska
-beräkningarna) och `libs/poleGrid` och huvudfönstret (panelen och tabellen) använder samma funktioner, så de visar alltid samma sak.
+`projectdb`, `poleGrid` och huvudfönstret använder samma funktioner, så att de alltid visar samma sak.
 Planen är `doc/plans/archive/2026-11-26_Automatiskt_lage.md`, avsnitt 5–7.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_automode` (testet `automode` ligger i `tests/`) |
-| `auto_mode.h` | `PoleRange`, `RangeRows`, `findRange`, `coordinateSpans`, `breakAngles`, `spanPoles`, `RangeSpan`, `rangeSpan`, `RangeStatus`, `rangeStatus`, `duplicatePoles`, `RowState`, `RowCompare`, `compareAfter`, `restoreFromBefore`, `fillEmptyHeights`, `NamedRange`, `CellIssue`, `TableMarks` och `tableMarks` |
-| `auto_mode.cpp` | Implementationen |
 
 ## Regler
 

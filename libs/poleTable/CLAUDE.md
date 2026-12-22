@@ -1,16 +1,7 @@
 # libs/poleTable
 
 Radmodellen för stolptabellerna i flikarna Stolptabell före och efter: kolumnerna, talen som kanonisk decimaltext och ändringarna med nya rader.
-Biblioteket heter `kalkyl_poletable`, namnrymden `kalkyl::poletable` och includes skrivs `"poleTable/pole_table.h"`.
-Det beror på `tableText` och delas av `projectdb` (lagringen och valideringen), `autoMode` (sträckorna och jämförelsen),
-`poleGrid` (tabellen i fönstret), `poleImport` (importen från Excel, med typerna i `import_record.h`) och huvudfönstret.
-
-| Fil | Innehåll |
-|---|---|
-| `CMakeLists.txt` | Biblioteket `kalkyl_poletable` (testet `poletable` ligger i `tests/`) |
-| `pole_table.h` | Fältkonstanterna `kPole`…`kLkl`, `kAv2`, `kAv3`, `kZFas2`, `kColumnCount`, `kFieldCount` och `kBreakAngle` (uträknad kolumn utan fält), `PoleRow`, `zFas2AboveGroundMm`, `zFas2AboveGroundText`, `beforeField`, `beforeColumns`, `afterColumns`, `afterColumnName` (Av heter "Av Fas1" i efter), `isNumberColumn`, `isCoordinateColumn`, `columnName`, `field`, `isEmptyRow`, `normalizeLkl`, `acceptField`, `displayText`, `copyText`, `numberValue`, `firstInvalidColumn`, `Edit`, `applyEdits`, `trimTrailingEmptyRows`, `rowsToSave` och `assignRowIds` |
-| `pole_table.cpp` | Implementationen, och konstanten `kGroupThousands` för tusentalsgrupperingen i visningen |
-| `import_record.h` | Bara typer: rådata för en import av en stolptabell (`ImportCellKind`, `ImportCell`, `ImportRow`, `ImportColumn` och `ImportRecord`). `poleImport` bygger posten, `projectdb` sparar och läser den och fönstret skickar den vidare |
+`import_record.h` ligger här och inte i `poleImport`, eftersom `projectdb` och fönstret delar typerna.
 
 ## Regler
 
